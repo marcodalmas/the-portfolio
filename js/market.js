@@ -264,6 +264,21 @@ export async function updateHistory(held, past, onProgress) {
   }
 }
 
+// ---------- Termine di paragone: S&P 500 (ETF SPY), dividendi reinvestiti ----------
+// Serie settimanale con chiusura e chiusura rettificata per i dividendi (rendimento totale).
+export function getBench() { return hist.__SPY || null; }
+export async function updateBench() {
+  const b = hist.__SPY;
+  if (b && b.w && b.w.length && Date.now() - b.fetched < 6 * 24 * 3600 * 1000) return;
+  let j = await av('TIME_SERIES_WEEKLY_ADJUSTED', 'SPY').catch(() => null);
+  let ts = j && j['Weekly Adjusted Time Series'], adjusted = true;
+  if (!ts) { j = await av('TIME_SERIES_WEEKLY', 'SPY').catch(() => null); ts = j && j['Weekly Time Series']; adjusted = false; }
+  if (!ts) return;
+  const w = Object.entries(ts).filter(([d]) => d >= '2024-01-01').map(([d, v]) => [d, n(v['5. adjusted close'] ?? v['4. close']), n(v['4. close'])]).filter((x) => x[1] != null).sort((a, b2) => a[0].localeCompare(b2[0]));
+  hist.__SPY = { fetched: Date.now(), w, adjusted };
+  save('hist', hist);
+}
+
 // Prossimi dividendi: quelli annunciati e, se mancano, una stima dalla frequenza abituale.
 export function upcomingDividends(positions, horizonDays = 365) {
   const t = today(), end = addDays(t, horizonDays), out = [];

@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.4.1';
+const VERSION = '1.5.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -196,10 +196,11 @@ async function backgroundUpdates(held) {
   const refresh = () => { recompute(); softRender(); };
   try {
     const finn = (async () => {
-      await M.updateQuotes(opps.filter((t) => !held.includes(t))); refresh();
+      await M.updateQuotes(['SPY', ...opps.filter((t) => !held.includes(t))]); refresh();
       await M.updateMetrics([...held, ...opps], refresh);
     })().catch(() => {});
     const alpha = (async () => {
+      await M.updateBench(); refresh();
       await M.updateFundamentals(held, refresh);
       await M.updateHistory(held, pastTickers(), refresh);
     })().catch(() => {});
@@ -982,6 +983,27 @@ async function importFiles(files) {
   if (addedTx + addedMv) refreshAll();
 }
 
+// ---------- Termine di paragone: gli stessi soldi, negli stessi giorni, nell'S&P 500 ----------
+function benchFor(sel, flows) {
+  const B = M.getBench(); if (!B || !B.w || B.w.length < 10) return null;
+  const w = B.w;
+  const at = (d) => { let lo = 0, hi = w.length - 1, best = null; while (lo <= hi) { const m = (lo + hi) >> 1; if (w[m][0] <= d) { best = w[m][1]; lo = m + 1; } else hi = m - 1; } return best ?? w[0][1]; };
+  const today = M.today();
+  const q = M.getQuotes().SPY;
+  const last = w[w.length - 1];
+  const nowAdj = q && q.price && last[2] ? q.price * (last[1] / last[2]) : last[1]; // prezzo di oggi riportato sulla serie rettificata
+  const px = (d) => (d >= today ? nowAdj : at(d));
+  const usd = (d) => (d >= today ? M.fxNow('USD') : (M.fx('USD', d) || M.fxLatest('USD') || 1));
+  // flows: [{ d, eur }] soldi messi (positivi) o tolti (negativi) nell'S&P 500
+  const fl = flows.slice().sort((a, b) => a.d.localeCompare(b.d));
+  let i = 0, units = 0;
+  const values = sel.map((p) => {
+    while (i < fl.length && fl[i].d <= p.d) { units += fl[i].eur * usd(fl[i].d) / px(fl[i].d); i++; }
+    return units * px(p.d) / usd(p.d);
+  });
+  return { values, adjusted: B.adjusted };
+}
+
 // ---------- Andamento nel tempo ----------
 const PERIODS = [['1M', 30], ['3M', 91], ['6M', 182], ['YTD', 0], ['1A', 365], ['Tutto', null]];
 function periodStart(key, first) {
@@ -1005,6 +1027,9 @@ function trendBlock() {
   fl.push({ d: b0.d, v: b0.total });
   const irr = xirr(fl);
   const tw = twr(pts, a0.d, b0.d);
+  const bench = benchFor(sel, fl.filter((f) => f.v < 0 || f.d < b0.d).map((f) => ({ d: f.d, eur: -f.v })).filter((f) => f.d < b0.d || f.eur > 0));
+  const benchEnd = bench ? bench.values[bench.values.length - 1] : null;
+  const benchIrr = bench ? xirr([...fl.slice(0, -1), { d: b0.d, v: benchEnd }]) : null;
   const spanDays = (new Date(b0.d) - new Date(key === 'Tutto' && deps.length ? deps.map((f) => f.d).sort()[0] : a0.d)) / 86400000;
   const all = [...new Set([...app.res.positions.map((p) => p.ticker), ...pastTickers()].filter(Boolean))];
   const st = M.historyStatus(all);
@@ -1015,9 +1040,10 @@ function trendBlock() {
     series: [
       { name: 'Valore (titoli + liquidità)', values: sel.map((p) => p.total), color: '#1f78c8', area: true },
       { name: 'Capitale versato', values: sel.map((p) => p.deposits), color: '#6b6b6b', dash: true },
+      ...(bench ? [{ name: 'S&P 500, stessi versamenti', values: bench.values, color: '#c2410c' }] : []),
     ],
     yfmt: kfmt, xfmt: (d) => { const [y, m] = d.split('-'); return MESI[Number(m) - 1] + (key === 'Tutto' || key === '1A' ? " '" + y.slice(2) : ''); },
-    capfmt: (i) => { const p = sel[i]; const g = p.total - p.deposits; return `<strong>${dShort(p.d)}</strong> · valore <strong>${eur(p.total, 0)}</strong> · versati ${eur(p.deposits, 0)} · guadagno <span class="${cls(g)}">${eur(g, 0, { signed: true })}</span>${p.missing.length ? ` <span title="Prezzo stimato">*</span>` : ''}`; },
+    capfmt: (i) => { const p = sel[i]; const g = p.total - p.deposits; return `<strong>${dShort(p.d)}</strong> · valore <strong>${eur(p.total, 0)}</strong> · versati ${eur(p.deposits, 0)} · guadagno <span class="${cls(g)}">${eur(g, 0, { signed: true })}</span>${bench ? ` · S&P 500 ${eur(bench.values[i], 0)}` : ''}${p.missing.length ? ` <span title="Prezzo stimato">*</span>` : ''}`; },
   });
   return `<section class="card" style="margin-bottom:14px">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
@@ -1026,6 +1052,10 @@ function trendBlock() {
       <div class="n muted" style="font-size:12px">rendimento ${key === 'Tutto' ? 'dall\'inizio' : 'nel periodo'}, al netto dei versamenti${ret.flows ? ' (' + eur(ret.flows, 0) + ' versati)' : ''}</div>` : ''}
       ${irr != null ? `<div class="n" style="font-size:13px;margin-top:8px">Rendimento medio annuo composto: <strong class="${cls(irr)}">${pct(irr, 1)}</strong> <span class="muted">sui tuoi versamenti (IRR)</span>${tw && tw.annual != null ? ` · <strong class="${cls(tw.annual)}">${pct(tw.annual, 1)}</strong> <span class="muted">degli investimenti (TWR${missing > 0 ? ', provvisorio finché lo storico prezzi non è completo' : ''})</span>` : ''}</div>
       ${spanDays < 365 ? '<div class="n muted" style="font-size:11.5px">Periodo inferiore a un anno: il tasso annuo proietta su 12 mesi l\'andamento del periodo, quindi va letto con cautela.</div>' : ''}
+      ${bench ? (() => { const diff = b0.total - benchEnd; return `<div class="bench"><div class="lbl" style="font-size:9.5px">Confronto con l'S&P 500</div>
+        <div class="n" style="font-size:13px;margin-top:3px">Con gli stessi soldi, negli stessi giorni, in un ETF sull'S&P 500${bench.adjusted ? ' (dividendi reinvestiti)' : ''} avresti <strong>${eur(benchEnd, 0)}</strong>${benchIrr != null ? ` · <strong>${pct(benchIrr, 1)}</strong> annuo` : ''}.</div>
+        <div class="n" style="font-size:14px;font-weight:700;margin-top:3px" ><span class="${cls(diff)}">${diff >= 0 ? 'Stai battendo l\'indice di ' : 'Sei sotto l\'indice di '}${eur(Math.abs(diff), 0)}</span>${irr != null && benchIrr != null ? ` <span class="muted" style="font-weight:400;font-size:12px">(${(irr - benchIrr >= 0 ? '+' : '−') + fmt(Math.abs(irr - benchIrr) * 100, 1)} punti all'anno)</span>` : ''}</div>
+        <div class="n muted" style="font-size:11px;margin-top:2px">In euro, al cambio BCE di ogni versamento. Senza commissioni né tasse per l'ETF${missing > 0 ? '; il tuo valore nel passato è ancora stimato, quello di oggi è esatto' : ''}.</div></div>`; })() : (M.keys().alphavantage ? '<div class="n muted" style="font-size:11.5px;margin-top:8px">Il confronto con l\'S&P 500 compare appena Alpha Vantage fornisce lo storico dell\'indice (1 richiesta).</div>' : '')}
       <details class="n muted" style="font-size:11.5px;margin-top:4px"><summary style="cursor:pointer;color:var(--blue);min-height:30px;display:flex;align-items:center">Cosa vogliono dire</summary>
       <p style="margin:4px 0 0;line-height:1.45"><strong>IRR</strong>: il tasso annuo composto che hanno reso i tuoi soldi, tenendo conto di quanto e quando li hai versati. È come un deposito che rende ogni anno quella percentuale. <strong>TWR</strong>: il rendimento annuo delle tue scelte di investimento, senza l'effetto dei versamenti; è quello che si usa per confrontarsi con un indice o un fondo.${key === 'Tutto' ? '' : ' Per il periodo scelto parto dal valore del conto all\'inizio del periodo.'}</p></details>` : ''}</div>
       <div class="chips" role="group" aria-label="Periodo">${PERIODS.map(([k]) => `<button type="button" class="chip ${k === key ? 'on' : ''}" data-period="${k}" aria-pressed="${k === key}">${k}</button>`).join('')}</div>
