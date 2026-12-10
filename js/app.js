@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.3.3';
+const VERSION = '1.3.4';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -301,13 +301,14 @@ function render() {
   else if (parts[0] === 't') html = viewTitle(decodeURIComponent(parts[1]));
   else if (parts[0] === 'opportunita') { active = '#/opportunita'; html = parts[1] ? viewOppDetail(decodeURIComponent(parts[1])) : viewOpps(params.get('f') || 'tutte', params.get('o') || 'sconto'); }
   else if (parts[0] === 'dividendi') { active = '#/dividendi'; html = viewDividends(Number(params.get('y')) || thisYear()); }
-  else if (parts[0] === 'movimenti') { active = '#/movimenti'; html = viewMoves(params.get('f') || 'tutti', Number(params.get('y')) || 0); }
+  else if (parts[0] === 'movimenti') { active = '#/movimenti'; html = viewMoves(params.get('f') || 'tutti', params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'tutto'), params.get('da') || '', params.get('a') || ''); }
   else { active = '#/altro'; html = viewMore(parts[1] || ''); }
   const scroll = window.scrollY;
   $('#root').innerHTML = shell(active, html);
   wire();
   if (parts[0] === 't') wireTitle(decodeURIComponent(parts[1]));
   if (parts[0] === 'altro') wireMore(parts[1] || '');
+  if (parts[0] === 'movimenti') { const fd = $('#f-dates'); if (fd) fd.onsubmit = (e) => { e.preventDefault(); const x = new FormData(fd); const u = new URLSearchParams(location.hash.split('?')[1] || ''); u.set('p', 'date'); u.set('da', x.get('da') || ''); u.set('a', x.get('a') || ''); location.hash = '#/movimenti?' + u.toString(); }; }
   if (parts[0] === 'opportunita') wireOpps(parts[1] ? decodeURIComponent(parts[1]) : null);
   if (app._keepScroll) window.scrollTo(0, scroll); app._keepScroll = false;
 }
@@ -704,14 +705,32 @@ function viewDividends(y) {
 }
 
 // ---------- Movimenti ----------
-function viewMoves(f, y) {
+// Periodo dei movimenti: tutto, ultimi giorni, anno in corso, un anno preciso o date scelte.
+function movesRange(p, da, a) {
+  const t = M.today();
+  if (p === 'date') return [da || '0000-01-01', a || t];
+  if (/^y\d{4}$/.test(p)) return [p.slice(1) + '-01-01', p.slice(1) + '-12-31'];
+  if (p === 'ytd') return [t.slice(0, 4) + '-01-01', t];
+  const days = { '1m': 30, '3m': 91, '6m': 182, '1a': 365 }[p];
+  return days ? [M.addDays(t, -days), t] : ['0000-01-01', '9999-12-31'];
+}
+function viewMoves(f, p, da, a) {
   const items = [];
   for (const t of app.state.tx.values()) if (!t.corporate) items.push({ d: t.date, tm: t.time, type: 'trade', t });
   for (const m of app.state.mv.values()) if (['dividend', 'deposit', 'withdrawal', 'connection', 'promo'].includes(m.kind)) items.push({ d: m.valueDate || m.date, tm: m.time, type: m.kind, m });
-  const years = [...new Set(items.map((i) => Number(i.d.slice(0, 4))))].sort((a, b) => b - a);
+  const years = [...new Set(items.map((i) => Number(i.d.slice(0, 4))))].sort((x, y) => y - x);
   const flt = { tutti: () => true, compravendite: (i) => i.type === 'trade', dividendi: (i) => i.type === 'dividend', versamenti: (i) => i.type === 'deposit' || i.type === 'withdrawal', costi: (i) => i.type === 'connection' }[f] || (() => true);
-  const list = items.filter(flt).filter((i) => !y || i.d.startsWith(String(y))).sort((a, b) => (b.d + b.tm).localeCompare(a.d + a.tm));
+  const [from, to] = movesRange(p, da, a);
+  const list = items.filter(flt).filter((i) => i.d >= from && i.d <= to).sort((x, y) => (y.d + y.tm).localeCompare(x.d + x.tm));
   const saleBy = new Map(); for (const s of app.res.secs.values()) for (const x of s.sales) saleBy.set(x.id, x);
+  // Totali del periodo, in euro.
+  const tot = { buy: 0, sell: 0, pl: 0, fees: 0, div: 0, dep: 0, n: list.length };
+  for (const i of list) {
+    if (i.t) { if (i.t.qty > 0) tot.buy += -i.t.total; else { tot.sell += i.t.total; const sl = saleBy.get(i.t.id); if (sl) tot.pl += sl.pl; } tot.fees += -(i.t.fee + (i.t.autofx || 0)); }
+    else if (i.type === 'dividend') tot.div += divInfo(i.m).netEur;
+    else if (i.type === 'deposit' || i.type === 'withdrawal') tot.dep += i.m.amount;
+    else if (i.type === 'connection') tot.fees += -i.m.amount;
+  }
   let lastM = '', html = '';
   for (const i of list.slice(0, 400)) {
     const mk = i.d.slice(0, 7);
@@ -723,16 +742,27 @@ function viewMoves(f, y) {
     } else {
       const m = i.m, tk = m.isin ? (secInfo(m.isin).ticker || m.product) : '';
       if (i.type === 'dividend') { html += divRow(m, 'Dividendo ' + tk, m.isin ? '#/t/' + encodeURIComponent(m.isin) : null); continue; }
-      const label = { dividend: 'Dividendo ' + tk, deposit: 'Versamento', withdrawal: 'Prelievo', connection: 'Canone di connessione', promo: 'Promozione DEGIRO' }[i.type];
+      const label = { deposit: 'Versamento', withdrawal: 'Prelievo', connection: 'Canone di connessione', promo: 'Promozione DEGIRO' }[i.type];
       html += `<div class="row"><div class="w"><div class="t1">${esc(label)}</div><div class="t2">${dShort(i.d)}${i.type === 'connection' ? ' · ' + esc(m.desc.replace(/^DEGIRO /, '')) : ''}</div></div><div class="amt ${m.amount > 0 ? 'up' : ''}">${cur(m.amount, m.ccy, 2, { signed: true, mask: true })}</div></div>`;
     }
   }
   html = html.replace(/^<\/div>/, '') + (html ? '</div>' : '');
+  const q = (o) => { const x = { f, p, da, a, ...o }; return '#/movimenti?' + new URLSearchParams(Object.entries(x).filter(([, v]) => v)).toString(); };
   const fs = [['tutti', 'Tutti'], ['compravendite', 'Compravendite'], ['dividendi', 'Dividendi'], ['versamenti', 'Versamenti'], ['costi', 'Canoni']];
+  const ps = [['tutto', 'Sempre'], ['1m', '1 mese'], ['3m', '3 mesi'], ['6m', '6 mesi'], ['ytd', 'Da inizio anno'], ['1a', '12 mesi'], ...years.map((x) => ['y' + x, String(x)]), ['date', 'Date…']];
+  const summary = list.length ? `<div class="card" style="margin-bottom:6px"><div class="lbl">${p === 'tutto' ? 'Dall\'inizio' : `Dal ${dShort(from)} al ${dShort(to > M.today() ? M.today() : to)}`} · ${tot.n} movimenti</div>
+    ${tot.buy ? `<div class="kv"><span>Acquisti</span><span>${eur(tot.buy)}</span></div>` : ''}
+    ${tot.sell ? `<div class="kv"><span>Vendite</span><span>${eur(tot.sell)}</span></div><div class="kv"><span>Plus e minus realizzate (LIFO)</span><strong class="${cls(tot.pl)}">${eur(tot.pl, 2, { signed: true })}</strong></div>` : ''}
+    ${tot.div ? `<div class="kv"><span>Dividendi netti dopo le tasse</span><strong class="up">${eur(tot.div)}</strong></div>` : ''}
+    ${tot.dep ? `<div class="kv"><span>Versamenti netti</span><span>${eur(tot.dep)}</span></div>` : ''}
+    ${tot.fees ? `<div class="kv"><span>Costi del broker</span><span>${eur(tot.fees)}</span></div>` : ''}
+  </div>` : '';
   return `<header class="hero"><div class="top"><span class="brand">Movimenti</span>${eyeBtn()}</div>
-  <div class="chips" style="margin-top:6px">${fs.map(([k, l]) => `<a class="chip ${k === f ? 'on' : ''}" href="#/movimenti?f=${k}${y ? '&y=' + y : ''}">${l}</a>`).join('')}</div>
-  <div class="chips" style="margin-top:8px"><a class="chip ${!y ? 'on' : ''}" href="#/movimenti?f=${f}">Tutti gli anni</a>${years.map((x) => `<a class="chip ${x === y ? 'on' : ''}" href="#/movimenti?f=${f}&y=${x}">${x}</a>`).join('')}</div></header>
-  <div class="pad wrap" style="max-width:760px">${html || '<div class="card">Nessun movimento.</div>'}</div>`;
+  <div class="chips" style="margin-top:6px">${fs.map(([k, l]) => `<a class="chip ${k === f ? 'on' : ''}" href="${q({ f: k })}">${l}</a>`).join('')}</div>
+  <div class="chips" style="margin-top:8px" role="group" aria-label="Periodo">${ps.map(([k, l]) => `<a class="chip ${k === p ? 'on' : ''}" href="${q({ p: k, ...(k === 'date' ? {} : { da: '', a: '' }) })}">${l}</a>`).join('')}</div>
+  ${p === 'date' ? `<form id="f-dates" class="dates"><label>Dal<input type="date" name="da" value="${esc(da)}"></label><label>Al<input type="date" name="a" value="${esc(a)}"></label><button class="btn light">Mostra</button></form>` : ''}
+  </header>
+  <div class="pad wrap" style="max-width:760px">${summary}${html || '<div class="card">Nessun movimento in questo periodo.</div>'}</div>`;
 }
 
 // ---------- Altro ----------
