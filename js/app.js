@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.2.6';
+const VERSION = '1.2.7';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -423,7 +423,10 @@ function viewTitle(isin) {
     <div class="kv"><span>Azioni</span><strong>${fmt(r.qty, r.qty % 1 ? 2 : 0)}</strong></div>
     <div class="kv"><span>Prezzo medio di carico</span><span><strong>${cur(r.avgLocal, ccy)}</strong> · ${eur(r.avgEur)}</span></div>
     <div class="kv"><span>Valore di mercato</span><span><strong>${eur(r.mv)}</strong> · ${pct(r.weight, 1, false)}</span></div>
-    <div class="kv"><span>Costo LIFO (con commissioni e AutoFX)</span><strong>${eur(r.costEur)}</strong></div>
+    <div class="kv"><span>Costo LIFO dei titoli</span><span>${eur(r.baseEur)}</span></div>
+    <div class="kv"><span>Commissioni broker</span><span>${eur(r.feesEur)}</span></div>
+    <div class="kv"><span>Costo AutoFX${app.state.cfg.includeAutofx === false ? ' <small class="muted">(escluso dal costo fiscale)</small>' : ''}</span><span>${eur(r.autofxEur)}</span></div>
+    <div class="kv"><span><strong>Costo totale</strong></span><strong>${eur(r.baseEur + r.feesEur + r.autofxEur)}</strong></div>
     <div class="kv"><span>P/L lordo</span><strong class="${cls(r.pl)}">${eur(r.pl, 2, { signed: true })} · ${pct(r.plPct, 1)}</strong></div>
     <div class="kv"><span>P/L netto (−26%)</span><strong class="${cls(plNet)}">${eur(plNet, 2, { signed: true })} · ${pct(plNet / r.costEur, 1)}</strong></div>
     <div class="kv"><span>P/L in ${esc(sym(ccy))}</span><strong class="${cls(r.plLocal)}">${cur(r.plLocal, ccy, 2, { signed: true, mask: true })} · ${pct(r.plLocalPct, 1)}</strong></div>

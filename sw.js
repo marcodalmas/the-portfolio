@@ -1,5 +1,5 @@
 // Funzionamento offline: l'app (non i dati di mercato) resta disponibile anche senza rete.
-const CACHE = 'tp-1.2.6'; // per aggiornare, cambia anche VERSION in js/app.js
+const CACHE = 'tp-1.2.7'; // per aggiornare, cambia anche VERSION in js/app.js
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/store.js', 'js/sync.js', 'js/degiro.js', 'js/engine.js', 'js/market.js', 'js/known.js', 'js/history.js', 'js/charts.js', 'icons/icon.svg'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));

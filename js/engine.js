@@ -74,7 +74,8 @@ export function compute(data, opts = {}) {
     const c = C(year(t.date)); c.fees += -t.fee; c.autofx += -t.autofx; c.trades += 1;
     if (t.qty > 0) {
       const costEur = Math.abs(t.local) / rate + fee;
-      const lot = { id: t.id, date: t.date, qty: t.qty, price: t.price, costEur, perShare: costEur / t.qty, localPerShare: Math.abs(t.local) / t.qty, rate };
+      const lot = { id: t.id, date: t.date, qty: t.qty, price: t.price, costEur, perShare: costEur / t.qty, localPerShare: Math.abs(t.local) / t.qty, rate,
+        basePS: Math.abs(t.local) / rate / t.qty, feePS: -t.fee / t.qty, fxPS: -t.autofx / t.qty }; // per azione: controvalore, commissione, AutoFX
       s.lots.push(lot); s.buys.push({ ...lot, orderId: t.orderId });
     } else if (t.qty < 0) {
       let q = -t.qty;
@@ -104,7 +105,9 @@ export function compute(data, opts = {}) {
     if (qty < EPS) continue;
     const costEur = s.lots.reduce((a, l) => a + l.qty * l.perShare, 0);
     const localCost = s.lots.reduce((a, l) => a + l.qty * l.localPerShare, 0);
-    positions.push({ isin: s.isin, name: s.name, ccy: s.ccy, qty, costEur, avgEur: costEur / qty, avgLocal: localCost / qty, lots: [...s.lots].reverse() });
+    const sum = (k) => s.lots.reduce((a, l) => a + l.qty * (l[k] || 0), 0);
+    positions.push({ isin: s.isin, name: s.name, ccy: s.ccy, qty, costEur, avgEur: costEur / qty, avgLocal: localCost / qty, lots: [...s.lots].reverse(),
+      baseEur: sum('basePS'), feesEur: sum('feePS'), autofxEur: sum('fxPS') });
   }
 
   // Movimenti di conto: dividendi, ritenute, versamenti, costi
