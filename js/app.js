@@ -6,7 +6,7 @@ import { compute, valuate, simulateSale, TAX } from './engine.js';
 import * as M from './market.js';
 import { KNOWN } from './known.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -629,8 +629,9 @@ function viewSettings(back) {
     <label class="n" style="display:flex;gap:10px;align-items:center;min-height:40px;font-size:14px"><input type="checkbox" id="incfx" ${app.state.cfg.includeAutofx !== false ? 'checked' : ''}> Includi l'AutoFX nel costo fiscale</label></div>
   <div class="card stack"><div class="lbl">Sincronizzazione</div>
     <p class="note" style="margin:0">${s.url ? `Database: ${esc(s.url.replace('https://', ''))}${app.sync.loggedIn ? ' · accesso come ' + esc(s.session.email || '') : ' · accesso non effettuato'}${s.lastSync ? ' · ultima ' + new Date(s.lastSync).toLocaleString('it-IT') : ''}` : 'Non configurata: i dati restano solo su questo dispositivo.'}</p>
-    ${s.url ? `<button class="btn light" id="sync-now">Sincronizza ora</button>` : ''}
-    <details><summary class="n" style="font-size:13px;color:var(--blue);cursor:pointer">Configura</summary><form id="f-sync" class="stack" style="margin-top:10px">
+    ${s.url && app.sync.loggedIn ? `<button class="btn light" id="sync-now">Sincronizza ora</button>` : ''}
+    <div class="err" id="sync-err" role="alert"></div>
+    <details ${app.sync.loggedIn ? '' : 'open'}><summary class="n" style="font-size:13px;color:var(--blue);cursor:pointer">Configura</summary><form id="f-sync" class="stack" style="margin-top:10px">
       <label class="field">URL del progetto<input class="small" name="url" value="${esc(s.url || '')}"></label>
       <label class="field">Chiave pubblica (anon)<input class="small" name="key" value="${esc(s.key || '')}"></label>
       <label class="field">Email<input class="small" name="email" type="email" value="${esc(s.emailHint || (s.session && s.session.email) || '')}"></label>
@@ -653,14 +654,14 @@ function wireMore(sub) {
     $('#f-keys').onsubmit = (e) => { e.preventDefault(); const fd = new FormData(e.target); M.setKeys({ finnhub: String(fd.get('finnhub') || '').trim(), alphavantage: String(fd.get('alphavantage') || '').trim() }); toast('Chiavi salvate'); refreshAll(true); };
     $('#incfx').onchange = async (e) => { await saveCfg({ includeAutofx: e.target.checked }); recompute(); toast(e.target.checked ? 'AutoFX incluso nel costo fiscale' : 'AutoFX escluso dal costo fiscale'); };
     document.querySelectorAll('input[name=tm]').forEach((r) => r.onchange = async () => { await saveCfg({ taxMode: r.value }); recompute(); toast('Metodo aggiornato'); });
-    const sn = $('#sync-now'); if (sn) sn.onclick = async () => { try { const r = await app.sync.run(app.store); await reload(); app._keepScroll = true; render(); toast(`Sincronizzato: ${r.pulled} ricevuti, ${r.pushed} inviati`); } catch (er) { toast(er.message, 4000); } };
+    const sn = $('#sync-now'); if (sn) sn.onclick = async () => { sn.textContent = 'Sincronizzo…'; try { const r = await app.sync.run(app.store); await reload(); app._keepScroll = true; render(); toast(`Sincronizzato: ${r.pulled} ricevuti, ${r.pushed} inviati`); } catch (er) { sn.textContent = 'Sincronizza ora'; $('#sync-err').textContent = syncMsg(er); } };
     $('#f-sync').onsubmit = async (e) => {
       e.preventDefault(); const fd = new FormData(e.target);
       try {
         app.sync.setServer(String(fd.get('url')), String(fd.get('key')));
         await app.sync.signIn(String(fd.get('email')).trim(), String(fd.get('pw')));
         const r = await app.sync.run(app.store); await reload(); render(); toast(`Sincronizzato: ${r.pulled} ricevuti, ${r.pushed} inviati`);
-      } catch (er) { toast(er.message, 5000); }
+      } catch (er) { $('#sync-err').textContent = syncMsg(er); }
     };
   }
   if (sub === 'fisco') {
@@ -691,6 +692,15 @@ function wireMore(sub) {
   }
 }
 
+// Messaggi d'errore della sincronizzazione, in italiano e con il rimedio.
+function syncMsg(er) {
+  const m = String(er && er.message || er);
+  if (/invalid login|invalid_grant|credentials/i.test(m)) return 'Email o password del database non corrette. Sono quelle con cui accedi al database in The Ledger, non la password dell\'archivio.';
+  if (/email not confirmed/i.test(m)) return 'L\'email non è ancora confermata in Supabase.';
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Il database non risponde: controlla l\'URL del progetto e la connessione.';
+  if (/Invalid API key|No API key/i.test(m)) return 'La chiave pubblica (anon) non è corretta: copiala da Supabase → Project Settings → API.';
+  return m;
+}
 async function importFiles(files) {
   const out = $('#imp-out'); app.importMsg = ''; out.innerHTML = '<p class="note">Leggo i file…</p>';
   const lines = [];
