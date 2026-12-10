@@ -1,0 +1,44 @@
+# The Portfolio
+
+Il tuo portafoglio DEGIRO: posizioni, P/L con LIFO e commissioni, dividendi, minus da riportare e simulatore di vendita. Stessa password e stesso archivio cifrato di The Ledger. L'app non invia mai ordini: quelli li inserisci tu su DEGIRO.
+
+## 1. Pubblicala su GitHub Pages (una volta sola)
+
+1. Su github.com crea un repository pubblico chiamato **portfolio** (account marcodalmas).
+2. "Add file → Upload files": trascina **tutto il contenuto** di questa cartella (index.html, style.css, sw.js, manifest.webmanifest, le cartelle js e icons). Conferma con "Commit changes".
+3. Settings → Pages → Source: "Deploy from a branch", branch **main**, cartella **/ (root)** → Save.
+4. Dopo un paio di minuti l'app è su **https://marcodalmas.github.io/portfolio/**.
+
+Deve stare sullo stesso indirizzo di The Ledger (marcodalmas.github.io): è così che riconosce il suo archivio e la sua password.
+
+## 2. Sincronizzazione tra iPhone e Mac
+
+Nel progetto Supabase di The Ledger: SQL Editor → New query → incolla il contenuto di **supabase.sql** → Run. Crea la tabella `portfolio_records`, separata da quella di The Ledger. Sul server vanno solo dati cifrati.
+
+Poi nell'app: Altro → Impostazioni → Sincronizzazione → Configura, con la stessa email e password del database che usi in The Ledger.
+
+## 3. Le due chiavi gratuite per i dati di mercato
+
+- **Finnhub** (prezzi): finnhub.io → "Get free API key".
+- **Alpha Vantage** (dividendi annunciati, P/E, EPS, beta, obiettivo analisti): alphavantage.co → "Get your free API key".
+
+Inseriscile in Altro → Impostazioni, su ogni dispositivo: restano solo lì e non vengono sincronizzate. I cambi BCE arrivano da Frankfurter e non richiedono chiavi.
+
+## 4. Primo avvio
+
+1. Apri l'app in Safari, sullo stesso dispositivo dove usi The Ledger, e scegli "Usa l'archivio di The Ledger" con la sua password.
+2. Altro → Importa da DEGIRO: carica **Transactions.csv** ed **Estratto conto (Account.csv)** dalla sezione Attività di DEGIRO, dall'apertura del conto a oggi.
+3. Altro → Fisco e minus: scrivi i risultati che hai dichiarato (2024 **+3,47**, 2025 **−133,22**). Le minus si riportano da quelli.
+4. Su iPhone: Condividi → "Aggiungi alla schermata Home". Su Mac (Safari): File → "Aggiungi al Dock".
+
+Gli aggiornamenti successivi sono semplici: scarichi di nuovo i due CSV (anche solo le ultime settimane) e li importi. I movimenti già presenti vengono saltati.
+
+## Come calcola
+
+- **LIFO** per titolo (regime dichiarativo). Costo = controvalore al cambio BCE del giorno + commissione d'acquisto. Ricavo = controvalore al cambio BCE − commissione di vendita. Il cambio automatico (AutoFX) e i canoni non entrano nel calcolo fiscale, come nel rendiconto DEGIRO. Sui file di DEGIRO 2024 e 2025 il risultato torna al centesimo.
+- **Minus**: si usano per 4 anni, a partire dalle più vecchie. Non si compensano con i dividendi.
+- **Dividendi**: imposta 26% sul netto frontiera (predefinito), sul lordo come DEGIRO, oppure con credito dell'11% (posizione contenziosa). La scelta si fa in Impostazioni.
+- **Simulatore**: calcola plusvalenza, minus usate, imposta e incasso netto, poi scrive l'ordine limite da inserire su DEGIRO. Avvisa anche se stai per vendere prima dello stacco di un dividendo.
+- L'icona dell'occhio nasconde gli importi in euro (resta attiva finché non la riapri). Il simulatore mostra sempre i numeri.
+
+Non sono un commercialista: per la dichiarazione verifica sempre i numeri con il tuo.
