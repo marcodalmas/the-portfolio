@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.2.9';
+const VERSION = '1.3.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -315,7 +315,12 @@ function expDivPerShare(ticker) {
   const f = M.getFunda(ticker); if (f && f.divPerShare) return f.divPerShare;
   const from = M.addDays(M.today(), -365);
   const l = (M.getDivCal(ticker) || []).filter((x) => x.ex && x.ex > from && x.ex <= M.today());
-  return l.length ? l.reduce((a, x) => a + x.amount, 0) : null;
+  if (l.length) return l.reduce((a, x) => a + x.amount, 0);
+  // Senza dati di mercato: somma dei dividendi per azione ricevuti negli ultimi 12 mesi.
+  const pos = app.res.positions.find((p) => p.ticker === ticker); if (!pos) return null;
+  let ps = 0, n = 0;
+  for (const m of app.state.mv.values()) if (m.kind === 'dividend' && m.isin === pos.isin && (m.valueDate || m.date) > from) { const x = divInfo(m); if (x.perShare) { ps += x.perShare; n++; } }
+  return n ? ps : null;
 }
 function divSummary() {
   const y = thisYear(); const d = app.res.div[y];
@@ -336,7 +341,7 @@ function viewPortfolio() {
     <span style="min-width:0"><span class="t">${esc(r.ticker || r.isin)}</span><span class="nm">${fmt(r.qty, 0)} az. · ${esc(r.short || r.name)}</span></span>
     <span class="r"><span class="a">${r.price != null ? cur(r.price, r.ccy) : '—'}</span><span class="b ${clsP(r.dayPct)}" style="font-weight:600">${r.dayPct != null ? arrowP(r.dayPct) + pct(Math.abs(r.dayPct), 2, false) : 'nessun prezzo'}</span></span>
     <span class="r"><span class="a">${eur(r.mv ?? r.costEur, 0)}</span><span class="b">${pct(r.weight, 1, false)}</span></span>
-    <span class="r"><span class="a ${cls(r.pl)}" style="font-weight:600">${eur(r.pl, 2, { signed: true })}</span><span class="b ${clsP(r.plPct)}">${pct(r.plPct, 1)}</span></span>
+    <span class="r"><span class="a ${cls(r.pl)}" style="font-weight:600">${eur(r.pl, 0, { signed: true })}</span><span class="b ${clsP(r.plPct)}">${pct(r.plPct, 1)}</span></span>
     <span class="r wide"><span class="a">${cur(r.avgLocal, r.ccy)}</span><span class="b">${eur(r.avgEur)} PMC</span></span>
     <span class="r wide"><span class="a">${eur(r.costEur, 0)}</span><span class="b">costo LIFO</span></span>
     <span class="r wide"><span class="a ${cls(r.plLocal)}">${cur(r.plLocal, r.ccy, 0, { signed: true, mask: true })}</span><span class="b ${clsP(r.plLocalPct)}">${pct(r.plLocalPct, 1)} in ${sym(r.ccy)}</span></span>
@@ -367,8 +372,8 @@ function viewPortfolio() {
   <section class="cards2" style="margin-top:12px">
     <a class="card" href="#/dividendi" style="color:var(--ink);display:block">
       <div class="lbl">Dividendi ${y}</div>
-      <div class="n" style="font-size:20px;font-weight:700;margin-top:4px">${ds.d ? cur(ds.d.gross, 'USD', 2, { mask: true }) : '—'}</div>
-      <div class="n muted" style="font-size:11.5px;line-height:1.45">lordi${ds.d ? ' · ' + eur(ds.d.netEur, 0) + ' accreditati' : ''}<br>${ds.expEur ? 'rendimento ' + pct(ds.expEur / v.value, 2, false) : ''}${ds.up ? ' · prossimo ' + esc(ds.up.ticker) + ' ' + dIt(ds.up.pay) : ''}</div>
+      <div class="n" style="font-size:20px;font-weight:700;margin-top:4px">${ds.d ? eur(ds.d.grossEur) : '—'}</div>
+      <div class="n muted" style="font-size:11.5px;line-height:1.45">lordi${ds.d ? ' · ' + eur(ds.d.netEur, 0) + ' accreditati · ' + cur(ds.d.gross, 'USD', 0, { mask: true }) : ''}<br>${ds.expEur ? 'rendimento ' + pct(ds.expEur / v.value, 2, false) : ''}${ds.up ? ' · prossimo ' + esc(ds.up.ticker) + ' ' + dIt(ds.up.pay) : ''}</div>
     </a>
     <a class="card" href="#/altro/fisco" style="color:var(--ink);display:block">
       <div class="lbl">Minus da usare</div>
@@ -607,17 +612,18 @@ function viewDividends(y) {
   const mode = app.state.cfg.taxMode || 'netto';
   const head = `<header class="hero"><div class="top"><span class="brand">Dividendi</span>${eyeBtn()}</div>
     <div class="chips" role="group" aria-label="Anno" style="margin-top:6px">${years.map((x) => `<a class="chip ${x === y ? 'on' : ''}" href="#/dividendi?y=${x}"${x === y ? ' aria-current="true"' : ''}>${x}</a>`).join('')}</div>
-    ${d ? `<div class="stats"><div><div class="lbl" style="font-size:9.5px">Lordi</div><div class="v">${cur(d.gross, 'USD', 2, { mask: true })}</div></div>
-    <div><div class="lbl" style="font-size:9.5px">Ritenuta estera</div><div class="v down">${cur(-d.wh, 'USD', 2, { mask: true })}</div></div>
-    <div><div class="lbl" style="font-size:9.5px">Netti in euro</div><div class="v up">${eur(d.netEur)}</div></div></div>` : ''}</header>`;
+    ${d ? `<div class="stats"><div><div class="lbl" style="font-size:9.5px">Lordi</div><div class="v">${eur(d.grossEur)}</div><div class="s">${cur(d.gross, 'USD', 2, { mask: true })}</div></div>
+    <div><div class="lbl" style="font-size:9.5px">Ritenuta USA</div><div class="v down">${eur(-d.whEur)}</div><div class="s">${cur(-d.wh, 'USD', 2, { mask: true })}</div></div>
+    <div><div class="lbl" style="font-size:9.5px">Accreditati</div><div class="v up">${eur(d.netEur)}</div><div class="s">prima dell'imposta italiana</div></div></div>` : ''}</header>`;
   if (!d) return head + `<div class="pad wrap"><div class="card">Nessun dividendo ancora.</div></div>`;
   const up = y === thisYear() ? M.upcomingDividends(app.res.positions, 365) : [];
-  const months = d.byMonth.slice();
+  const k = d.gross ? d.grossEur / d.gross : 1; // da dollari a euro al cambio medio dei pagamenti dell'anno
+  const months = d.byMonth.map((v) => v * k);
   const expMonth = Array(12).fill(0);
-  for (const u of up) if (u.pay.startsWith(String(y))) expMonth[Number(u.pay.slice(5, 7)) - 1] += u.gross;
+  for (const u of up) if (u.pay.startsWith(String(y))) expMonth[Number(u.pay.slice(5, 7)) - 1] += u.gross / (M.fxLatest(u.ccy) || 1);
   const max = Math.max(1, ...months.map((v, i) => v + expMonth[i]));
   const hi = months.indexOf(Math.max(...months));
-  const bars = months.map((v, i) => v ? `<i class="${i === hi ? 'hi' : ''}" style="height:${Math.round(v / max * 104)}px" title="${MESI_L[i]}: ${fmt(v)}"></i>` : expMonth[i] ? `<i class="exp" style="height:${Math.round(expMonth[i] / max * 104)}px"></i>` : '<i style="height:0"></i>').join('');
+  const bars = months.map((v, i) => v ? `<i class="${i === hi ? 'hi' : ''}" style="height:${Math.round(v / max * 104)}px" title="${MESI_L[i]}: ${fmt(v)} €"></i>` : expMonth[i] ? `<i class="exp" style="height:${Math.round(expMonth[i] / max * 104)}px"></i>` : '<i style="height:0"></i>').join('');
   const by = Object.values(d.byIsin).sort((a, b) => b.gross - a.gross).map((b) => {
     const open = res.positions.some((p) => p.isin === b.isin);
     const tk = secInfo(b.isin).ticker || b.name;
@@ -627,7 +633,7 @@ function viewDividends(y) {
   const taxRows = [['netto', 'Sul netto frontiera (26% dopo la ritenuta USA)'], ['lordo', 'Sul lordo (come il rendiconto DEGIRO)'], ['credito', 'Con credito della ritenuta USA (11%)']];
   const expEur = divSummary().expEur;
   return head + `<div class="pad wrap"><div class="cols"><div>
-  <section class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">Per mese · lordi in $</div>${up.length ? '<span class="n muted" style="font-size:11px">tratteggio: attesi</span>' : ''}</div>
+  <section class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">Per mese · lordi in €</div>${up.length ? '<span class="n muted" style="font-size:11px">tratteggio: attesi</span>' : ''}</div>
     <div class="bars" role="img" aria-label="Dividendi lordi per mese nel ${y}">${bars}</div>
     <div class="months">${MESI.map((m) => `<span>${m[0].toUpperCase()}</span>`).join('')}</div></section>
   <section class="card"><div class="lbl">Per titolo · ${y} · in euro al cambio BCE del pagamento</div>
@@ -641,10 +647,10 @@ function viewDividends(y) {
   <section class="cards2">
     <div class="card"><div class="lbl">Prossimi 12 mesi</div><div class="n" style="font-size:20px;font-weight:700;margin-top:4px">${expEur ? eur(expEur, 0) : '—'}</div>
     <div class="n muted" style="font-size:11.5px;line-height:1.45">lordi attesi${expEur ? '<br>' + pct(expEur / app.val.value, 2, false) + ' sul valore · ' + pct(expEur / app.val.cost, 2, false) + ' sul costo' : ''}</div></div>
-    <div class="card"><div class="lbl">Negli anni · lordi</div>${years.map((x) => `<div class="kv"><span>${x}</span><strong>${cur(res.div[x].gross, 'USD', 2, { mask: true })}</strong></div>`).join('')}</div>
+    <div class="card"><div class="lbl">Negli anni</div>${years.map((x) => { const dd = res.div[x]; return `<div class="kv"><span>${x}<small class="muted" style="display:block;font-size:11px">${cur(dd.gross, 'USD', 0, { mask: true })} lordi</small></span><span style="text-align:right"><strong>${eur(dd.grossEur)}</strong><small class="muted" style="display:block;font-size:11px">netti ${eur(dd.netEur - dd.tax[mode], 0)}</small></span></div>`; }).join('')}</div>
   </section>
   <section class="card" style="margin-top:10px"><div class="lbl">In arrivo</div>
-    <div class="list">${up.slice(0, 12).map((u) => `<div class="row"><div class="w"><div class="t1">${esc(u.ticker)} ${u.estimated ? '<span class="n muted" style="font-size:11px">stima</span>' : ''}</div><div class="t2">pagamento ${dIt(u.pay, true)} · stacco ${dIt(u.ex)} · ${cur(u.perShare, u.ccy, 4)}/az.</div></div><div class="amt">${cur(u.gross, u.ccy, 2, { mask: true })}</div></div>`).join('') || '<p class="note">I dividendi annunciati arrivano da Alpha Vantage: imposta la chiave in Altro → Impostazioni.</p>'}</div></section>
+    <div class="list">${up.slice(0, 12).map((u) => `<div class="row"><div class="w"><div class="t1">${esc(u.ticker)} ${u.estimated ? '<span class="n muted" style="font-size:11px">stima</span>' : ''}</div><div class="t2">pagamento ${dIt(u.pay, true)} · stacco ${dIt(u.ex)} · ${cur(u.perShare, u.ccy, 4)}/az.</div></div><div class="amt"><span>${eur(u.gross / (M.fxLatest(u.ccy) || 1))}</span><small>${cur(u.gross, u.ccy, 2, { mask: true })} lordi</small></div></div>`).join('') || '<p class="note">I dividendi annunciati arrivano da Alpha Vantage: imposta la chiave in Altro → Impostazioni.</p>'}</div></section>
   </div></div></div>`;
 }
 
