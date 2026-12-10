@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.2.7';
+const VERSION = '1.2.8';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -384,6 +384,31 @@ function emptyState() {
   <a class="btn block" href="#/altro/importa">Importa da DEGIRO</a></div></div>`;
 }
 
+// ---------- Dettaglio di un dividendo: in valuta, per azione e in euro con le tasse ----------
+function itTax(grossEur, whEur) {
+  const mode = app.state.cfg.taxMode || 'netto';
+  return mode === 'lordo' ? TAX * grossEur : mode === 'credito' ? Math.max(0, TAX * grossEur - whEur) : TAX * (grossEur - whEur);
+}
+function divInfo(m) {
+  const d = m.valueDate || m.date;
+  let wh = 0;
+  for (const x of app.state.mv.values()) if (x.kind === 'withholding' && x.isin === m.isin && (x.valueDate || x.date) === d) wh += -x.amount;
+  const rate = m.ccy === 'EUR' ? 1 : (M.fx(m.ccy, d) || M.fxLatest(m.ccy) || 1); // cambio BCE del giorno di pagamento
+  // Azioni possedute alla data di stacco: uso quelle di 10 giorni prima del pagamento.
+  const exApprox = M.addDays(d, -10);
+  let qty = 0; for (const t of app.state.tx.values()) if (t.isin === m.isin && t.date <= exApprox) qty += t.qty;
+  const grossEur = m.amount / rate, whEur = wh / rate, tax = itTax(grossEur, whEur);
+  return { d, ccy: m.ccy, gross: m.amount, wh, rate, grossEur, whEur, tax, netEur: grossEur - whEur - tax, qty: qty > 0.0001 ? qty : null, perShare: qty > 0.0001 ? m.amount / qty : null };
+}
+function divRow(m, label, href) {
+  const x = divInfo(m);
+  const tag = href ? 'a' : 'div';
+  return `<${tag} class="row div-row" ${href ? `href="${href}"` : ''}><div class="w"><div class="t1">${esc(label)}</div>
+    <div class="t2">${dShort(x.d)}${x.perShare ? ` · ${fmt(x.qty, 0)} az. × ${cur(x.perShare, x.ccy, 4)}` : ''}</div>
+    <div class="t3">lordo ${eur(x.grossEur)} · ritenuta USA −${eur(x.whEur)} · imposta Italia −${eur(x.tax)}</div></div>
+    <div class="amt"><span class="up">${eur(x.netEur, 2, { signed: true })}</span><small>${cur(x.gross, x.ccy, 2, { mask: true })} lordi</small></div></${tag}>`;
+}
+
 // ---------- Titolo ----------
 function viewTitle(isin) {
   const res = app.res, v = app.val;
@@ -559,8 +584,7 @@ function movesForIsin(isin) {
       if (t.qty > 0) return `<div class="row"><div class="w"><div class="t1">Comprate ${fmt(t.qty, 0)} a ${cur(t.price, t.ccy)}</div><div class="t2">${dShort(t.date)} · costi ${eur(-(t.fee + t.autofx), 2, { mask: false })}</div></div><div class="amt">${eur(t.total, 2)}</div></div>`;
       return `<div class="row"><div class="w"><div class="t1">Vendute ${fmt(-t.qty, 0)} a ${cur(t.price, t.ccy)}</div><div class="t2">${dShort(t.date)} · plusvalenza LIFO</div></div><div class="amt ${cls(sale && sale.pl)}">${sale ? eur(sale.pl, 2, { signed: true }) : ''}</div></div>`;
     }
-    const m = it.m; const wh = whBy.get(m.valueDate) || 0;
-    return `<div class="row"><div class="w"><div class="t1">Dividendo</div><div class="t2">${dShort(m.valueDate)} · ${cur(m.amount, m.ccy)} lordi, ${cur(wh, m.ccy)} trattenuti</div></div><div class="amt up">${cur(m.amount - wh, m.ccy, 2, { signed: true, mask: true })}</div></div>`;
+    return divRow(it.m, 'Dividendo');
   }).join('');
   return rows ? `<section style="margin-top:14px"><div class="sechead"><h2 class="sec">Movimenti</h2></div><div class="card list" style="padding:0 14px">${rows}</div></section>` : '';
 }
@@ -588,7 +612,8 @@ function viewDividends(y) {
   const by = Object.values(d.byIsin).sort((a, b) => b.gross - a.gross).map((b) => {
     const open = res.positions.some((p) => p.isin === b.isin);
     const tk = secInfo(b.isin).ticker || b.name;
-    return `<div class="tr" style="grid-template-columns:1.4fr 1fr 1fr 1fr;padding:8px 0;font-size:13px"><span><strong>${esc(tk)}</strong> <span class="muted" style="font-size:11px">${open ? '' : 'venduto'}</span></span><span class="r">${fmt(b.gross)}</span><span class="r muted">−${fmt(b.wh)}</span><span class="r" style="font-weight:600">${fmt(b.gross - b.wh)}</span></div>`;
+    const tx = itTax(b.grossEur, b.whEur);
+    return `<div class="tr" style="grid-template-columns:1.3fr 1fr 1fr 1fr;padding:8px 0;font-size:13px"><span><strong>${esc(tk)}</strong>${open ? '' : ' <span class="muted" style="font-size:11px">venduto</span>'}<span class="b" style="display:block;font-size:11px;color:var(--muted)">${cur(b.gross, b.ccy)} lordi</span></span><span class="r">${fmt(b.grossEur)}</span><span class="r muted">−${fmt(b.whEur + tx)}</span><span class="r" style="font-weight:600">${fmt(b.grossEur - b.whEur - tx)}</span></div>`;
   }).join('');
   const taxRows = [['netto', 'Sul netto frontiera (26% dopo la ritenuta USA)'], ['lordo', 'Sul lordo (come il rendiconto DEGIRO)'], ['credito', 'Con credito della ritenuta USA (11%)']];
   const expEur = divSummary().expEur;
@@ -596,8 +621,8 @@ function viewDividends(y) {
   <section class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">Per mese · lordi in $</div>${up.length ? '<span class="n muted" style="font-size:11px">tratteggio: attesi</span>' : ''}</div>
     <div class="bars" role="img" aria-label="Dividendi lordi per mese nel ${y}">${bars}</div>
     <div class="months">${MESI.map((m) => `<span>${m[0].toUpperCase()}</span>`).join('')}</div></section>
-  <section class="card"><div class="lbl">Per titolo · ${y}</div>
-    <div class="tr head lbl" style="grid-template-columns:1.4fr 1fr 1fr 1fr;padding:8px 0 6px;font-size:9.5px"><span>Titolo</span><span class="r">Lordi</span><span class="r">Ritenuta</span><span class="r">Netti</span></div>${app.hide ? '<p class="note">Importi nascosti.</p>' : by}</section>
+  <section class="card"><div class="lbl">Per titolo · ${y} · in euro al cambio BCE del pagamento</div>
+    <div class="tr head lbl" style="grid-template-columns:1.4fr 1fr 1fr 1fr;padding:8px 0 6px;font-size:9.5px"><span>Titolo</span><span class="r">Lordi €</span><span class="r">Tasse USA+IT €</span><span class="r">Netti €</span></div>${app.hide ? '<p class="note">Importi nascosti.</p>' : by}</section>
   <section class="card"><div class="lbl">Imposta italiana · stima ${y}</div>
     <div class="kv"><span>Netti accreditati</span><strong>${eur(d.netEur)}</strong></div>
     ${taxRows.map(([k, l]) => `<div class="kv"><span>${k === mode ? '<strong>' + l + '</strong>' : l}</span><span>${k === mode ? '<strong>' : ''}−${eur(d.tax[k])}${k === mode ? '</strong>' : ''}</span></div>`).join('')}
@@ -633,6 +658,7 @@ function viewMoves(f, y) {
       html += `<a href="#/t/${encodeURIComponent(t.isin)}"><div class="w"><div class="t1">${t.qty > 0 ? 'Acquisto' : 'Vendita'} ${fmt(Math.abs(t.qty), 0)} ${esc(tk)}</div><div class="t2">${dShort(t.date)} · ${cur(t.price, t.ccy)}${sale ? ' · P/L ' + eur(sale.pl, 2, { signed: true }) : ''}</div></div><div class="amt">${eur(t.total, 2)}</div></a>`;
     } else {
       const m = i.m, tk = m.isin ? (secInfo(m.isin).ticker || m.product) : '';
+      if (i.type === 'dividend') { html += divRow(m, 'Dividendo ' + tk, m.isin ? '#/t/' + encodeURIComponent(m.isin) : null); continue; }
       const label = { dividend: 'Dividendo ' + tk, deposit: 'Versamento', withdrawal: 'Prelievo', connection: 'Canone di connessione', promo: 'Promozione DEGIRO' }[i.type];
       html += `<div class="row"><div class="w"><div class="t1">${esc(label)}</div><div class="t2">${dShort(i.d)}${i.type === 'connection' ? ' · ' + esc(m.desc.replace(/^DEGIRO /, '')) : ''}</div></div><div class="amt ${m.amount > 0 ? 'up' : ''}">${cur(m.amount, m.ccy, 2, { signed: true, mask: true })}</div></div>`;
     }
