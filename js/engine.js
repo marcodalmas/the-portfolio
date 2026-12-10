@@ -69,8 +69,9 @@ export function compute(data, opts = {}) {
     const s = sec(t.isin, t.product);
     s.ccy = t.ccy || 'EUR';
     const rate = fxOf(s.ccy, t.date, t.rate);
-    const fee = -t.fee; // positivo
-    const c = C(year(t.date)); c.fees += fee; c.autofx += -t.autofx; c.trades += 1;
+    // Commissione fiscale: sempre la commissione DEGIRO; con l'opzione includeAutofx anche il costo del cambio automatico.
+    const fee = -t.fee + (opts.includeAutofx ? -t.autofx : 0); // positivo
+    const c = C(year(t.date)); c.fees += -t.fee; c.autofx += -t.autofx; c.trades += 1;
     if (t.qty > 0) {
       const costEur = Math.abs(t.local) / rate + fee;
       const lot = { id: t.id, date: t.date, qty: t.qty, price: t.price, costEur, perShare: costEur / t.qty, localPerShare: Math.abs(t.local) / t.qty, rate };
@@ -181,7 +182,7 @@ export function valuate(res, quotes, fxNow) {
 }
 
 // Simulazione di vendita: lotti LIFO, commissione, cambio, minus disponibili.
-export function simulateSale({ position, qty, price, rate, fee = 2, autofxPct = 0.0025, minusAvailable = 0, realizedThisYear = 0 }) {
+export function simulateSale({ position, qty, price, rate, fee = 2, autofxPct = 0.0025, minusAvailable = 0, realizedThisYear = 0, includeAutofx = false }) {
   qty = Math.max(0, Math.min(position.qty, qty || 0));
   const grossLocal = qty * price;
   const grossEur = grossLocal / (rate || 1);
@@ -192,7 +193,7 @@ export function simulateSale({ position, qty, price, rate, fee = 2, autofxPct = 
     if (left <= EPS) break;
     const t = Math.min(left, lot.qty); cost += t * lot.perShare; left -= t; used.push({ date: lot.date, qty: t, perShare: lot.perShare });
   }
-  const gain = grossEur - commission - cost;
+  const gain = grossEur - commission - (includeAutofx ? autofx : 0) - cost;
   // Nell'anno in corso la plusvalenza si somma prima al risultato dell'anno, poi usa le minus degli anni precedenti.
   const yearNet = realizedThisYear + gain;
   const before = Math.max(0, realizedThisYear);
@@ -201,7 +202,7 @@ export function simulateSale({ position, qty, price, rate, fee = 2, autofxPct = 
   const taxableAfter = Math.max(0, yearNet - pastMinus);
   const tax = Math.max(0, (taxableAfter - taxableBefore) * TAX);
   const minusUsed = gain > 0 ? Math.max(0, gain - (taxableAfter - taxableBefore)) : 0;
-  return { qty, grossLocal, grossEur, commission, autofx, cost, gain, minusUsed, tax, taxNoMinus: Math.max(0, gain) * TAX, net: gain - tax - autofx, used };
+  return { qty, grossLocal, grossEur, commission, autofx, cost, gain, minusUsed, tax, taxNoMinus: Math.max(0, gain) * TAX, net: gain - tax - (includeAutofx ? 0 : autofx), used, includeAutofx };
 }
 
 export { r2 };

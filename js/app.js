@@ -135,7 +135,7 @@ function secInfo(isin) {
 function recompute() {
   const st = app.state;
   const data = { trades: [...st.tx.values()], cash: [...st.mv.values()] };
-  app.res = compute(data, { fx: M.fx, realizedOverride: st.cfg.realizedOverride || {} });
+  app.res = compute(data, { fx: M.fx, realizedOverride: st.cfg.realizedOverride || {}, includeAutofx: st.cfg.includeAutofx !== false });
   for (const p of app.res.positions) { const i = secInfo(p.isin); p.ticker = i.ticker || null; if (i.name) p.short = i.name; }
   const quotes = {}; const q = M.getQuotes();
   for (const p of app.res.positions) if (p.ticker && q[p.ticker]) quotes[p.isin] = q[p.ticker];
@@ -288,7 +288,7 @@ function viewPortfolio() {
       <div class="tr foot"><span>Totale</span><span class="r ${clsP(v.dayPct)}">${pct(v.dayPct)}</span><span class="r">${eur(v.value, 0)}</span><span class="r ${cls(v.pl)}">${eur(v.pl, 0, { signed: true })}</span>
       <span class="wide"></span><span class="r wide">${eur(v.cost, 0)}</span><span class="wide"></span><span class="r wide">${ds.expEur ? eur(ds.expEur, 0) : ''}</span></div>
     </div>
-    <p class="note" style="padding:0 6px">P/L lordo in euro: costo LIFO al cambio BCE del giorno d'acquisto, commissioni incluse. ${v.rows.some((r) => r.price == null) ? 'Per alcuni titoli manca il prezzo: imposta la chiave Finnhub in Altro → Impostazioni.' : ''}</p>
+    <p class="note" style="padding:0 6px">P/L lordo in euro: costo LIFO al cambio BCE del giorno d'acquisto, con commissioni e cambio automatico. ${v.rows.some((r) => r.price == null) ? 'Per alcuni titoli manca il prezzo: imposta la chiave Finnhub in Altro → Impostazioni.' : ''}</p>
   </section>
   <section class="cards2" style="margin-top:12px">
     <a class="card" href="#/dividendi" style="color:var(--ink);display:block">
@@ -347,7 +347,7 @@ function viewTitle(isin) {
     <div class="kv"><span>Azioni</span><strong>${fmt(r.qty, r.qty % 1 ? 2 : 0)}</strong></div>
     <div class="kv"><span>Prezzo medio di carico</span><span><strong>${cur(r.avgLocal, ccy)}</strong> · ${eur(r.avgEur)}</span></div>
     <div class="kv"><span>Valore di mercato</span><span><strong>${eur(r.mv)}</strong> · ${pct(r.weight, 1, false)}</span></div>
-    <div class="kv"><span>Costo LIFO (commissioni incl.)</span><strong>${eur(r.costEur)}</strong></div>
+    <div class="kv"><span>Costo LIFO (con commissioni e AutoFX)</span><strong>${eur(r.costEur)}</strong></div>
     <div class="kv"><span>P/L lordo</span><strong class="${cls(r.pl)}">${eur(r.pl, 2, { signed: true })} · ${pct(r.plPct, 1)}</strong></div>
     <div class="kv"><span>P/L netto (−26%)</span><strong class="${cls(plNet)}">${eur(plNet, 2, { signed: true })} · ${pct(plNet / r.costEur, 1)}</strong></div>
     <div class="kv"><span>P/L in ${esc(sym(ccy))}</span><strong class="${cls(r.plLocal)}">${cur(r.plLocal, ccy, 2, { signed: true, mask: true })} · ${pct(r.plLocalPct, 1)}</strong></div>
@@ -428,7 +428,7 @@ function wireTitle(isin) {
   const upd = () => {
     const q = Math.max(0, Math.min(r.qty, Math.floor(parse(qEl.value))));
     const p = parse(pEl.value);
-    const s = simulateSale({ position: r, qty: q, price: p, rate: r.rate, minusAvailable: fy.poolBefore || 0, realizedThisYear: fy.result || 0 });
+    const s = simulateSale({ position: r, qty: q, price: p, rate: r.rate, minusAvailable: fy.poolBefore || 0, realizedThisYear: fy.result || 0, includeAutofx: app.state.cfg.includeAutofx !== false });
     const exWarn = (() => {
       const list = r.ticker ? M.getDivCal(r.ticker) : [];
       const t = M.today(); const nx = list.filter((x) => x.ex && x.ex > t).sort((a, b) => a.ex.localeCompare(b.ex))[0];
@@ -437,11 +437,12 @@ function wireTitle(isin) {
     out.innerHTML = `
       <div class="kv"><span>Incasso (${cur(s.grossLocal, r.ccy)} a ${fmt(r.rate, 4)} $/€)</span><strong>${eur(s.grossEur, 2, { mask: false })}</strong></div>
       <div class="kv"><span>Commissione DEGIRO</span><span>−${eur(s.commission, 2, { mask: false })}</span></div>
-      <div class="kv"><span>Costo LIFO dei lotti</span><span>−${eur(s.cost, 2, { mask: false })}</span></div>
+      ${s.includeAutofx && s.autofx ? `<div class="kv"><span>Cambio AutoFX 0,25%</span><span>−${eur(s.autofx, 2, { mask: false })}</span></div>` : ''}
+      <div class="kv"><span>Costo LIFO dei lotti (con le loro commissioni)</span><span>−${eur(s.cost, 2, { mask: false })}</span></div>
       <div class="kv"><span><strong>Plusvalenza fiscale</strong></span><strong class="${cls(s.gain)}">${eur(s.gain, 2, { signed: true, mask: false })}</strong></div>
       <div class="kv"><span>Compensata con le perdite</span><span>${eur(s.minusUsed, 2, { mask: false })}</span></div>
       <div class="kv"><span>Imposta 26% stimata</span><strong>${eur(s.tax, 2, { mask: false })}</strong></div>
-      <div class="kv"><span>Cambio AutoFX 0,25%</span><span>−${eur(s.autofx, 2, { mask: false })}</span></div>
+      ${!s.includeAutofx && s.autofx ? `<div class="kv"><span>Cambio AutoFX 0,25%</span><span>−${eur(s.autofx, 2, { mask: false })}</span></div>` : ''}
       <div class="kv"><span><strong>Guadagno netto in tasca</strong></span><strong class="${cls(s.net)}" style="font-size:16px">${eur(s.net, 2, { signed: true, mask: false })}</strong></div>
       <p class="note">Senza minus pagheresti ${eur(s.taxNoMinus, 2, { mask: false })} di imposta. Lotti venduti: ${s.used.map((u) => `${fmt(u.qty, 0)} del ${dShort(u.date)}`).join(', ') || 'nessuno'}.</p>
       ${exWarn}
@@ -591,7 +592,7 @@ function viewCosts(back) {
   <div class="stats"><div><div class="lbl" style="font-size:9.5px">Totale</div><div class="v">${eur(tot.fees + tot.autofx + tot.connection)}</div></div><div><div class="lbl" style="font-size:9.5px">Commissioni</div><div class="v">${eur(tot.fees)}</div></div><div><div class="lbl" style="font-size:9.5px">Cambio AutoFX</div><div class="v">${eur(tot.autofx)}</div></div></div></header>
   <div class="pad wrap" style="max-width:760px">${ys.map((y) => { const x = c[y]; const t = x.fees + x.autofx + x.connection; return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">${y}</div><strong class="n">${eur(t)}</strong></div>
   <div class="kv"><span>Commissioni su ${x.trades} operazioni</span><span>${eur(x.fees)}</span></div><div class="kv"><span>Cambio valuta automatico (0,25%)</span><span>${eur(x.autofx)}</span></div><div class="kv"><span>Canoni di connessione alle borse</span><span>${eur(x.connection)}</span></div></div>`; }).join('')}
-  <p class="note" style="padding:0 6px">Le commissioni d'acquisto e di vendita entrano nel calcolo delle plusvalenze. Il cambio automatico e i canoni no: riducono il tuo rendimento ma non le tasse.${app.res.promo ? ` Hai ricevuto ${eur(app.res.promo)} di promozioni DEGIRO.` : ''}</p></div>`;
+  <p class="note" style="padding:0 6px">Le commissioni d'acquisto e di vendita entrano nel calcolo delle plusvalenze, e così il cambio automatico se l'opzione in Impostazioni è attiva. I canoni di connessione no.${app.res.promo ? ` Hai ricevuto ${eur(app.res.promo)} di promozioni DEGIRO.` : ''}</p></div>`;
 }
 
 function viewTax(back) {
@@ -620,6 +621,9 @@ function viewSettings(back) {
     <button class="btn">Salva e aggiorna</button></form>
   <div class="card stack"><div class="lbl">Imposta sui dividendi esteri</div>
     ${[['netto', 'Sul netto frontiera (consigliato)'], ['lordo', 'Sul lordo, come il rendiconto DEGIRO'], ['credito', 'Con credito della ritenuta USA (posizione contenziosa)']].map(([v, l]) => `<label class="n" style="display:flex;gap:10px;align-items:center;min-height:40px;font-size:14px"><input type="radio" name="tm" value="${v}" ${v === mode ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+  <div class="card stack"><div class="lbl">Costi nel calcolo delle plusvalenze</div>
+    <p class="note" style="margin:0">Le commissioni d'acquisto e di vendita sono sempre incluse. Il costo del cambio automatico (AutoFX 0,25%) è un onere legato all'operazione: includerlo riduce le plusvalenze e aumenta le minus. Il rendiconto DEGIRO non lo include.</p>
+    <label class="n" style="display:flex;gap:10px;align-items:center;min-height:40px;font-size:14px"><input type="checkbox" id="incfx" ${app.state.cfg.includeAutofx !== false ? 'checked' : ''}> Includi l'AutoFX nel costo fiscale</label></div>
   <div class="card stack"><div class="lbl">Sincronizzazione</div>
     <p class="note" style="margin:0">${s.url ? `Database: ${esc(s.url.replace('https://', ''))}${app.sync.loggedIn ? ' · accesso come ' + esc(s.session.email || '') : ' · accesso non effettuato'}${s.lastSync ? ' · ultima ' + new Date(s.lastSync).toLocaleString('it-IT') : ''}` : 'Non configurata: i dati restano solo su questo dispositivo.'}</p>
     ${s.url ? `<button class="btn light" id="sync-now">Sincronizza ora</button>` : ''}
@@ -644,6 +648,7 @@ function wireMore(sub) {
   }
   if (sub === 'impostazioni') {
     $('#f-keys').onsubmit = (e) => { e.preventDefault(); const fd = new FormData(e.target); M.setKeys({ finnhub: String(fd.get('finnhub') || '').trim(), alphavantage: String(fd.get('alphavantage') || '').trim() }); toast('Chiavi salvate'); refreshAll(true); };
+    $('#incfx').onchange = async (e) => { await saveCfg({ includeAutofx: e.target.checked }); recompute(); toast(e.target.checked ? 'AutoFX incluso nel costo fiscale' : 'AutoFX escluso dal costo fiscale'); };
     document.querySelectorAll('input[name=tm]').forEach((r) => r.onchange = async () => { await saveCfg({ taxMode: r.value }); recompute(); toast('Metodo aggiornato'); });
     const sn = $('#sync-now'); if (sn) sn.onclick = async () => { try { const r = await app.sync.run(app.store); await reload(); app._keepScroll = true; render(); toast(`Sincronizzato: ${r.pulled} ricevuti, ${r.pushed} inviati`); } catch (er) { toast(er.message, 4000); } };
     $('#f-sync').onsubmit = async (e) => {
