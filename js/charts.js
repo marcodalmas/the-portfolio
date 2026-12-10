@@ -111,15 +111,27 @@ export function barsH(rows, { diverging = false, color = 'var(--c-1)', label = '
   return `<div class="hbars" role="list" aria-label="${esc(label)}">${body}</div>`;
 }
 
-/** Due barre per riga: previsto (contorno) e reale (pieno). rows: [{ label, a, b, aText, bText, note, href }] */
+/** Due barre per riga: previsto (blu) e reale (verde), con una linea verticale sul livello previsto
+ *  e un tratto che mostra la distanza tra i due. rows: [{ label, a, b, aText, bText, note, href }] */
 export function pairedBars(rows, { aName, bName }) {
   const max = Math.max(1, ...rows.map((r) => Math.max(r.a || 0, r.b || 0)));
-  return `<div class="legend"><span><i class="box out"></i>${esc(aName)}</span><span><i class="box in"></i>${esc(bName)}</span></div>
-  <div class="pbars">${rows.map((r) => `<${r.href ? 'a' : 'div'} class="pbr" ${r.href ? `href="${r.href}"` : ''}>
-    <div class="pt"><strong>${esc(r.label)}</strong><span>${esc(r.note || '')}</span></div>
-    <div class="pb"><i class="out" style="width:${(r.a || 0) / max * 100}%"></i><span>${esc(r.aText)}</span></div>
-    <div class="pb"><i class="in" style="width:${Math.max(0.5, (r.b || 0) / max * 100)}%"></i><span>${esc(r.bText)}</span></div>
-  </${r.href ? 'a' : 'div'}>`).join('')}</div>`;
+  return `<div class="legend"><span><i class="box pa"></i>${esc(aName)}</span><span><i class="box pb2"></i>${esc(bName)}</span><span><i class="vmark"></i>livello previsto</span></div>
+  <div class="pbars">${rows.map((r) => {
+    const A = (r.a || 0) / max * 100, B = (r.b || 0) / max * 100;
+    const over = B > A;
+    return `<${r.href ? 'a' : 'div'} class="pbr" ${r.href ? `href="${r.href}"` : ''}>
+    <div class="pt"><strong>${esc(r.label)}</strong><span class="${over ? 'down' : ''}">${esc(r.note || '')}</span></div>
+    <div class="pgrid">
+      <div class="ptrack">
+        <i class="pa" style="width:${Math.max(0.6, A)}%"></i>
+        <i class="pb2" style="width:${Math.max(0.6, B)}%"></i>
+        ${Math.abs(A - B) > 0.3 ? `<span class="pgap ${over ? 'over' : ''}" style="left:${Math.min(A, B)}%;width:${Math.abs(A - B)}%"></span>` : ''}
+        <span class="pmark" style="left:${A}%"></span>
+      </div>
+      <div class="pvals"><span>${esc(r.aText)}</span><span>${esc(r.bText)}</span></div>
+    </div>
+  </${r.href ? 'a' : 'div'}>`;
+  }).join('')}</div>`;
 }
 
 /** Intervallo a 52 settimane con il prezzo attuale e il prezzo d'ingresso del fondo. */

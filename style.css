@@ -191,11 +191,19 @@ a.hbr:hover { background: #faf9f6; color: var(--ink); }
 .pbr { display: block; color: var(--ink); font-family: var(--sans); }
 .pbr .pt { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; margin-bottom: 3px; }
 .pbr .pt span { color: var(--muted); font-size: 12px; text-align: right; }
-.pbr .pb { display: grid; grid-template-columns: 1fr 86px; gap: 8px; align-items: center; height: 14px; margin-top: 2px; }
-.pbr .pb i { display: block; height: 10px; border-radius: 0 4px 4px 0; }
-.pbr .pb i.out { box-shadow: inset 0 0 0 1.5px var(--c-ref); background: #fff; }
-.pbr .pb i.in { background: var(--c-1); }
-.pbr .pb span { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.pbr .pt span.down { color: var(--down); }
+.pgrid { display: grid; grid-template-columns: 1fr 86px; gap: 8px; align-items: center; }
+.ptrack { position: relative; display: grid; grid-template-rows: 10px 10px; row-gap: 4px; padding: 3px 0; }
+.ptrack i { display: block; height: 10px; border-radius: 0 4px 4px 0; }
+.ptrack i.pa { background: #1f78c8; }
+.ptrack i.pb2 { background: #1a8a5a; }
+.ptrack .pmark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 1px; }
+.ptrack .pgap { position: absolute; top: 21px; height: 0; border-top: 2px dashed var(--muted); }
+.ptrack .pgap.over { border-top-color: var(--c-neg); }
+.pvals { display: grid; grid-template-rows: 14px 14px; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); line-height: 14px; }
+.legend i.box.pa { background: #1f78c8; }
+.legend i.box.pb2 { background: #1a8a5a; }
+.legend i.vmark { width: 2px; height: 14px; border: 0; background: var(--ink); }
 .range { margin: 8px 0 2px; }
 .range .track { position: relative; height: 8px; background: #ecebe6; border-radius: 4px; }
 .range .track i { position: absolute; top: 0; bottom: 0; background: #cfd9e4; border-radius: 4px; }
