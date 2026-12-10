@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.3.4';
+const VERSION = '1.4.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -300,15 +300,15 @@ function render() {
   if (!parts.length) html = viewPortfolio();
   else if (parts[0] === 't') html = viewTitle(decodeURIComponent(parts[1]));
   else if (parts[0] === 'opportunita') { active = '#/opportunita'; html = parts[1] ? viewOppDetail(decodeURIComponent(parts[1])) : viewOpps(params.get('f') || 'tutte', params.get('o') || 'sconto'); }
-  else if (parts[0] === 'dividendi') { active = '#/dividendi'; html = viewDividends(Number(params.get('y')) || thisYear()); }
-  else if (parts[0] === 'movimenti') { active = '#/movimenti'; html = viewMoves(params.get('f') || 'tutti', params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'tutto'), params.get('da') || '', params.get('a') || ''); }
+  else if (parts[0] === 'dividendi') { active = '#/dividendi'; html = viewDividends(params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'y' + thisYear()), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
+  else if (parts[0] === 'movimenti') { active = '#/movimenti'; html = viewMoves(params.get('f') || 'tutti', params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'tutto'), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
   else { active = '#/altro'; html = viewMore(parts[1] || ''); }
   const scroll = window.scrollY;
   $('#root').innerHTML = shell(active, html);
   wire();
   if (parts[0] === 't') wireTitle(decodeURIComponent(parts[1]));
   if (parts[0] === 'altro') wireMore(parts[1] || '');
-  if (parts[0] === 'movimenti') { const fd = $('#f-dates'); if (fd) fd.onsubmit = (e) => { e.preventDefault(); const x = new FormData(fd); const u = new URLSearchParams(location.hash.split('?')[1] || ''); u.set('p', 'date'); u.set('da', x.get('da') || ''); u.set('a', x.get('a') || ''); location.hash = '#/movimenti?' + u.toString(); }; }
+  wireFilters();
   if (parts[0] === 'opportunita') wireOpps(parts[1] ? decodeURIComponent(parts[1]) : null);
   if (app._keepScroll) window.scrollTo(0, scroll); app._keepScroll = false;
 }
@@ -653,58 +653,98 @@ function movesForIsin(isin) {
 }
 
 // ---------- Dividendi ----------
-function viewDividends(y) {
+function viewDividends(p, da, a, tk) {
   const res = app.res;
-  const years = Object.keys(res.div).map(Number).sort();
-  if (!years.includes(y) && years.length) y = years[years.length - 1];
-  const d = res.div[y];
   const mode = app.state.cfg.taxMode || 'netto';
+  const all = [...app.state.mv.values()].filter((m) => m.kind === 'dividend').map((m) => ({ m, x: divInfo(m), tk: tickerOfIsin(m.isin) }));
+  const years = [...new Set(all.map((r) => Number(r.x.d.slice(0, 4))))].sort((x, y) => y - x);
+  const tickers = [...new Set(all.map((r) => r.tk))].sort();
+  const [from, to] = movesRange(p, da, a);
+  const sel = all.filter((r) => r.x.d >= from && r.x.d <= to && (!tk || r.tk === tk)).sort((x, y) => x.x.d.localeCompare(y.x.d));
+  const sum = (k) => sel.reduce((acc, r) => acc + r.x[k], 0);
+  const T = { gross: sum('grossEur'), wh: sum('whEur'), tax: sum('tax'), grossUsd: sel.reduce((acc, r) => acc + (r.x.ccy === 'USD' ? r.x.gross : 0), 0) };
+  const label = p === 'tutto' ? 'dall\'inizio' : /^y\d{4}$/.test(p) ? p.slice(1) : `dal ${dShort(from)} al ${dShort(to > M.today() ? M.today() : to)}`;
   const head = `<header class="hero"><div class="top"><span class="brand">Dividendi</span>${eyeBtn()}</div>
-    <div class="chips" role="group" aria-label="Anno" style="margin-top:6px">${years.map((x) => `<a class="chip ${x === y ? 'on' : ''}" href="#/dividendi?y=${x}"${x === y ? ' aria-current="true"' : ''}>${x}</a>`).join('')}</div>
-    ${d ? `<div class="stats"><div><div class="lbl" style="font-size:9.5px">Lordi</div><div class="v">${eur(d.grossEur)}</div><div class="s">${cur(d.gross, 'USD', 2, { mask: true })}</div></div>
-    <div><div class="lbl" style="font-size:9.5px">Ritenuta USA</div><div class="v down">${eur(-d.whEur)}</div><div class="s">${cur(-d.wh, 'USD', 2, { mask: true })}</div></div>
-    <div><div class="lbl" style="font-size:9.5px">Accreditati</div><div class="v up">${eur(d.netEur)}</div><div class="s">prima dell'imposta italiana</div></div></div>` : ''}</header>`;
-  if (!d) return head + `<div class="pad wrap"><div class="card">Nessun dividendo ancora.</div></div>`;
-  const up = y === thisYear() ? upcomingAll(365) : [];
-  const k = d.gross ? d.grossEur / d.gross : 1; // da dollari a euro al cambio medio dei pagamenti dell'anno
-  const months = d.byMonth.map((v) => v * k);
-  const expMonth = Array(12).fill(0);
-  for (const u of up) if (u.pay.startsWith(String(y))) expMonth[Number(u.pay.slice(5, 7)) - 1] += u.gross / (M.fxLatest(u.ccy) || 1);
-  const max = Math.max(1, ...months.map((v, i) => v + expMonth[i]));
-  const hi = months.indexOf(Math.max(...months));
-  const bars = months.map((v, i) => v ? `<i class="${i === hi ? 'hi' : ''}" style="height:${Math.round(v / max * 104)}px" title="${MESI_L[i]}: ${fmt(v)} €"></i>` : expMonth[i] ? `<i class="exp" style="height:${Math.round(expMonth[i] / max * 104)}px"></i>` : '<i style="height:0"></i>').join('');
-  const by = Object.values(d.byIsin).sort((a, b) => b.gross - a.gross).map((b) => {
-    const open = res.positions.some((p) => p.isin === b.isin);
-    const tk = secInfo(b.isin).ticker || b.name;
-    const tx = itTax(b.grossEur, b.whEur);
-    return `<div class="tr" style="grid-template-columns:1.3fr 1fr 1fr 1fr;padding:8px 0;font-size:13px"><span><strong>${esc(tk)}</strong>${open ? '' : ' <span class="muted" style="font-size:11px">venduto</span>'}<span class="b" style="display:block;font-size:11px;color:var(--muted)">${cur(b.gross, b.ccy)} lordi</span></span><span class="r">${fmt(b.grossEur)}</span><span class="r muted">−${fmt(b.whEur + tx)}</span><span class="r" style="font-weight:600">${fmt(b.grossEur - b.whEur - tx)}</span></div>`;
+    ${filterBar('#/dividendi', { p, da, a, t: tk }, { years, tickers })}
+    <div class="stats"><div><div class="lbl" style="font-size:9.5px">Lordi</div><div class="v">${eur(T.gross)}</div><div class="s">${T.grossUsd ? cur(T.grossUsd, 'USD', 2, { mask: true }) : ''}</div></div>
+    <div><div class="lbl" style="font-size:9.5px">Tasse USA + Italia</div><div class="v down">${eur(-(T.wh + T.tax))}</div><div class="s">${eur(T.wh)} + ${eur(T.tax)}</div></div>
+    <div><div class="lbl" style="font-size:9.5px">Netti</div><div class="v up">${eur(T.gross - T.wh - T.tax)}</div><div class="s">${esc(tk || 'tutti i titoli')} · ${esc(label)}</div></div></div></header>`;
+  if (!all.length) return head + `<div class="pad wrap"><div class="card">Nessun dividendo ancora.</div></div>`;
+  // Barre per mese del periodo (fino a 24 mesi), con i dividendi attesi tratteggiati.
+  const startM = (sel[0] ? sel[0].x.d : from).slice(0, 7);
+  const endIso = to > M.today() ? (p === 'tutto' || /^y\d{4}$/.test(p) || p === 'date' ? to : M.today()) : to;
+  const mlist = []; { let [yy, mm] = (/^y\d{4}$/.test(p) ? p.slice(1) + '-01' : (from > '1000' ? from.slice(0, 7) : startM)).split('-').map(Number); const [ey, em] = (endIso < '9000' ? endIso : M.addDays(M.today(), 0)).slice(0, 7).split('-').map(Number); while ((yy < ey || (yy === ey && mm <= em)) && mlist.length < 60) { mlist.push(`${yy}-${String(mm).padStart(2, '0')}`); mm++; if (mm > 12) { mm = 1; yy++; } } }
+  const months = mlist.slice(-24);
+  const up = upcomingAll(365).filter((u) => !tk || u.ticker === tk);
+  const got = Object.fromEntries(months.map((k) => [k, 0])); for (const r of sel) { const k = r.x.d.slice(0, 7); if (k in got) got[k] += r.x.grossEur; }
+  const exp = Object.fromEntries(months.map((k) => [k, 0])); for (const u of up) { const k = u.pay.slice(0, 7); if (k in exp && u.pay >= M.today()) exp[k] += u.gross / (M.fxNow(u.ccy) || 1); }
+  const max = Math.max(1, ...months.map((k) => got[k] + exp[k]));
+  const top = months.reduce((b, k) => (got[k] > (got[b] || 0) ? k : b), months[0]);
+  const bars = months.map((k) => got[k] ? `<i class="${k === top ? 'hi' : ''}" style="height:${Math.round(got[k] / max * 104)}px" title="${MESI_L[Number(k.slice(5)) - 1]} ${k.slice(0, 4)}: ${fmt(got[k])} €"></i>` : exp[k] ? `<i class="exp" style="height:${Math.round(exp[k] / max * 104)}px" title="atteso ${fmt(exp[k])} €"></i>` : '<i style="height:0"></i>').join('');
+  const mlab = months.map((k, idx) => `<span>${months.length > 12 && idx % 3 ? '' : MESI[Number(k.slice(5)) - 1][0].toUpperCase() + (months.length > 12 && k.slice(5) === '01' ? "'" + k.slice(2, 4) : '')}</span>`).join('');
+  // Per titolo
+  const byT = {}; for (const r of sel) { const b = (byT[r.tk] ||= { tk: r.tk, isin: r.m.isin, g: 0, wh: 0, tax: 0, usd: 0, ccy: r.x.ccy }); b.g += r.x.grossEur; b.wh += r.x.whEur; b.tax += r.x.tax; b.usd += r.x.gross; }
+  const by = Object.values(byT).sort((x, y) => y.g - x.g).map((b) => {
+    const open = res.positions.some((q) => q.isin === b.isin);
+    return `<a class="tr" href="${'#/dividendi?' + new URLSearchParams(Object.entries({ p, da, a, t: b.tk }).filter(([, v]) => v))}" style="grid-template-columns:1.3fr 1fr 1fr 1fr;padding:8px 0;font-size:13px;color:var(--ink)"><span><strong>${esc(b.tk)}</strong>${open ? '' : ' <span class="muted" style="font-size:11px">venduto</span>'}<span class="b" style="display:block;font-size:11px;color:var(--muted)">${cur(b.usd, b.ccy)} lordi</span></span><span class="r">${fmt(b.g)}</span><span class="r muted">−${fmt(b.wh + b.tax)}</span><span class="r" style="font-weight:600">${fmt(b.g - b.wh - b.tax)}</span></a>`;
   }).join('');
+  // Dividendo per azione nel tempo, per il titolo scelto
+  const perShare = tk ? all.filter((r) => r.tk === tk && r.x.perShare).sort((x, y) => x.x.d.localeCompare(y.x.d)) : [];
+  const psBlock = perShare.length ? `<section class="card"><div class="lbl">${esc(tk)} · dividendo per azione nel tempo</div>
+    ${barsH(perShare.slice(-16).reverse().map((r, idx, arr) => { const prev = arr[idx + 1]; const ch = prev ? r.x.perShare / prev.x.perShare - 1 : null; return { label: dShort(r.x.d), sub: `${fmt(r.x.qty, 0)} azioni`, value: r.x.perShare, text: `${cur(r.x.perShare, r.x.ccy, 4)}${ch && Math.abs(ch) > 0.001 ? ' (' + pct(ch, 1) + ')' : ''}` }; }), { label: 'Dividendo per azione' })}
+    ${perShare.length > 1 ? `<p class="note">Dal primo dividendo che hai incassato: ${pct(perShare[perShare.length - 1].x.perShare / perShare[0].x.perShare - 1, 1)} per azione.</p>` : ''}</section>` : '';
+  // Imposta italiana del periodo, con i tre metodi
+  const taxOf = (k) => sel.reduce((acc, r) => acc + (k === 'lordo' ? TAX * r.x.grossEur : k === 'credito' ? Math.max(0, TAX * r.x.grossEur - r.x.whEur) : TAX * (r.x.grossEur - r.x.whEur)), 0);
   const taxRows = [['netto', 'Sul netto frontiera (26% dopo la ritenuta USA)'], ['lordo', 'Sul lordo (come il rendiconto DEGIRO)'], ['credito', 'Con credito della ritenuta USA (11%)']];
-  const expEur = divSummary().expEur;
+  let expEur = divSummary().expEur;
+  if (tk) { const pos = app.val.rows.find((r) => r.ticker === tk); const dps = expDivPerShare(tk); expEur = pos && dps ? pos.qty * dps / (pos.rate || 1) : 0; }
+  const yrs = years.slice().sort();
   return head + `<div class="pad wrap"><div class="cols"><div>
-  <section class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">Per mese · lordi in €</div>${up.length ? '<span class="n muted" style="font-size:11px">tratteggio: attesi</span>' : ''}</div>
-    <div class="bars" role="img" aria-label="Dividendi lordi per mese nel ${y}">${bars}</div>
-    <div class="months">${MESI.map((m) => `<span>${m[0].toUpperCase()}</span>`).join('')}</div></section>
-  <section class="card"><div class="lbl">Per titolo · ${y} · in euro al cambio BCE del pagamento</div>
-    <div class="tr head lbl" style="grid-template-columns:1.4fr 1fr 1fr 1fr;padding:8px 0 6px;font-size:9.5px"><span>Titolo</span><span class="r">Lordi €</span><span class="r">Tasse USA+IT €</span><span class="r">Netti €</span></div>${app.hide ? '<p class="note">Importi nascosti.</p>' : by}</section>
-  <section class="card"><div class="lbl">Imposta italiana · stima ${y}</div>
-    <div class="kv"><span>Netti accreditati</span><strong>${eur(d.netEur)}</strong></div>
-    ${taxRows.map(([k, l]) => `<div class="kv"><span>${k === mode ? '<strong>' + l + '</strong>' : l}</span><span>${k === mode ? '<strong>' : ''}−${eur(d.tax[k])}${k === mode ? '</strong>' : ''}</span></div>`).join('')}
-    <div class="kv"><span><strong>Netto finale</strong></span><strong class="up">${eur(d.netEur - d.tax[mode])}</strong></div>
+  ${psBlock}
+  <section class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">Per mese · lordi in €</div>${months.some((k) => exp[k]) ? '<span class="n muted" style="font-size:11px">tratteggio: attesi</span>' : ''}</div>
+    <div class="bars" role="img" aria-label="Dividendi lordi per mese" style="grid-template-columns:repeat(${months.length},minmax(0,1fr))">${bars}</div>
+    <div class="months" style="grid-template-columns:repeat(${months.length},minmax(0,1fr))">${mlab}</div></section>
+  <section class="card"><div class="lbl">Per titolo · ${esc(label)} · in euro al cambio BCE del pagamento</div>
+    <div class="tr head lbl" style="grid-template-columns:1.3fr 1fr 1fr 1fr;padding:8px 0 6px;font-size:9.5px"><span>Titolo</span><span class="r">Lordi €</span><span class="r">Tasse USA+IT €</span><span class="r">Netti €</span></div>${app.hide ? '<p class="note">Importi nascosti.</p>' : by || '<p class="note">Nessun dividendo in questo periodo.</p>'}</section>
+  <section class="card"><div class="lbl">Imposta italiana · ${esc(label)}</div>
+    <div class="kv"><span>Netti accreditati (dopo la ritenuta USA)</span><strong>${eur(T.gross - T.wh)}</strong></div>
+    ${taxRows.map(([k, l]) => `<div class="kv"><span>${k === mode ? '<strong>' + l + '</strong>' : l}</span><span>${k === mode ? '<strong>' : ''}−${eur(taxOf(k))}${k === mode ? '</strong>' : ''}</span></div>`).join('')}
+    <div class="kv"><span><strong>Netto finale</strong></span><strong class="up">${eur(T.gross - T.wh - taxOf(mode))}</strong></div>
     <p class="note">In grassetto il metodo scelto (Altro → Impostazioni). Si versa con il quadro RM nel modello Redditi dell'anno dopo.</p></section>
   </div><div>
   <section class="cards2">
-    <div class="card"><div class="lbl">Prossimi 12 mesi</div><div class="n" style="font-size:20px;font-weight:700;margin-top:4px">${expEur ? eur(expEur, 0) : '—'}</div>
-    <div class="n muted" style="font-size:11.5px;line-height:1.45">lordi attesi${expEur ? '<br>' + pct(expEur / app.val.value, 2, false) + ' sul valore · ' + pct(expEur / app.val.cost, 2, false) + ' sul costo' : ''}</div></div>
-    <div class="card"><div class="lbl">Negli anni</div>${years.map((x) => { const dd = res.div[x]; return `<div class="kv"><span>${x}<small class="muted" style="display:block;font-size:11px">${cur(dd.gross, 'USD', 0, { mask: true })} lordi</small></span><span style="text-align:right"><strong>${eur(dd.grossEur)}</strong><small class="muted" style="display:block;font-size:11px">netti ${eur(dd.netEur - dd.tax[mode], 0)}</small></span></div>`; }).join('')}</div>
+    <div class="card"><div class="lbl">Prossimi 12 mesi${tk ? ' · ' + esc(tk) : ''}</div><div class="n" style="font-size:20px;font-weight:700;margin-top:4px">${expEur ? eur(expEur, 0) : '—'}</div>
+    <div class="n muted" style="font-size:11.5px;line-height:1.45">lordi attesi${expEur ? (() => { const pos = tk ? app.val.rows.find((r) => r.ticker === tk) : null; const v = pos ? pos.mv : app.val.value, c = pos ? pos.costEur : app.val.cost; return '<br>' + pct(expEur / v, 2, false) + ' sul valore · ' + pct(expEur / c, 2, false) + ' sul costo'; })() : ''}</div></div>
+    <div class="card"><div class="lbl">Negli anni${tk ? ' · ' + esc(tk) : ''}</div>${yrs.map((y) => { const rs = all.filter((r) => r.x.d.startsWith(String(y)) && (!tk || r.tk === tk)); if (!rs.length) return ''; const g = rs.reduce((acc, r) => acc + r.x.grossEur, 0), net = rs.reduce((acc, r) => acc + r.x.netEur, 0), usd = rs.reduce((acc, r) => acc + r.x.gross, 0); return `<a class="kv" href="${'#/dividendi?' + new URLSearchParams(Object.entries({ p: 'y' + y, t: tk }).filter(([, v]) => v))}" style="color:var(--ink)"><span>${y}<small class="muted" style="display:block;font-size:11px">${cur(usd, 'USD', 0, { mask: true })} lordi</small></span><span style="text-align:right"><strong>${eur(g)}</strong><small class="muted" style="display:block;font-size:11px">netti ${eur(net, 0)}</small></span></a>`; }).join('')}</div>
   </section>
-  <section class="card" style="margin-top:10px"><div class="lbl">In arrivo</div>
-    <div class="list">${up.slice(0, 12).map((u) => `<div class="row"><div class="w"><div class="t1">${esc(u.ticker)} ${u.estimated ? `<span class="n muted" style="font-size:11px">${u.fromHistory ? 'stima dai tuoi dividendi' : 'stima'}</span>` : ''}</div><div class="t2">pagamento ${u.fromHistory ? 'verso il ' : ''}${dIt(u.pay, true)}${u.fromHistory ? '' : ' · stacco ' + dIt(u.ex)} · ${fmt(u.qty, 0)} az. × ${cur(u.perShare, u.ccy, 4)}</div></div><div class="amt"><span>${eur(u.gross / (M.fxLatest(u.ccy) || 1))}</span><small>${cur(u.gross, u.ccy, 2, { mask: true })} lordi</small></div></div>`).join('') || '<p class="note">Nessun dividendo atteso.</p>'}</div>
+  <section class="card" style="margin-top:10px"><div class="lbl">In arrivo${tk ? ' · ' + esc(tk) : ''}</div>
+    <div class="list">${up.slice(0, 12).map((u) => `<div class="row"><div class="w"><div class="t1">${esc(u.ticker)} ${u.estimated ? `<span class="n muted" style="font-size:11px">${u.fromHistory ? 'stima dai tuoi dividendi' : 'stima'}</span>` : ''}</div><div class="t2">pagamento ${u.fromHistory ? 'verso il ' : ''}${dIt(u.pay, true)}${u.fromHistory ? '' : ' · stacco ' + dIt(u.ex)} · ${fmt(u.qty, 0)} az. × ${cur(u.perShare, u.ccy, 4)}</div></div><div class="amt"><span>${eur(u.gross / (M.fxNow(u.ccy) || 1))}</span><small>${cur(u.gross, u.ccy, 2, { mask: true })} lordi</small></div></div>`).join('') || '<p class="note">Nessun dividendo atteso.</p>'}</div>
     ${up.some((u) => u.fromHistory) ? `<p class="note">Le stime vengono dai dividendi che hai già ricevuto; le date annunciate arrivano da Alpha Vantage. ${avStatusHtml()}</p>` : ''}</section>
   </div></div></div>`;
 }
 
 // ---------- Movimenti ----------
+// Barra dei filtri comune a Movimenti e Dividendi: periodo, date a scelta e titolo.
+function filterBar(base, cur, { years, tickers, allLabel = 'Sempre', showAll = true }) {
+  const q = (o) => { const x = { ...cur, ...o }; return base + '?' + new URLSearchParams(Object.entries(x).filter(([, v]) => v)).toString(); };
+  const ps = [...(showAll ? [['tutto', allLabel]] : []), ['1m', '1 mese'], ['3m', '3 mesi'], ['6m', '6 mesi'], ['ytd', 'Da inizio anno'], ['1a', '12 mesi'], ...years.map((x) => ['y' + x, String(x)]), ['date', 'Date…']];
+  return `<div class="chips" style="margin-top:8px" role="group" aria-label="Periodo">${ps.map(([k, l]) => `<a class="chip ${k === cur.p ? 'on' : ''}" href="${q({ p: k, ...(k === 'date' ? {} : { da: '', a: '' }) })}">${l}</a>`).join('')}</div>
+  ${cur.p === 'date' ? `<form class="dates" data-dates="${base}"><label>Dal<input type="date" name="da" value="${esc(cur.da || '')}"></label><label>Al<input type="date" name="a" value="${esc(cur.a || '')}"></label><button class="btn light">Mostra</button></form>` : ''}
+  <div class="dates" style="margin-top:10px"><label>Titolo<select data-tsel="${esc(q({ t: '' }))}">
+    <option value="">Tutti i titoli</option>${tickers.map((t) => `<option ${t === cur.t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+    ${cur.t ? `<a class="chip on" href="${q({ t: '' })}" style="align-self:flex-end">${esc(cur.t)} ✕</a>` : ''}</div>`;
+}
+function wireFilters() {
+  document.querySelectorAll('[data-dates]').forEach((fd) => fd.onsubmit = (e) => {
+    e.preventDefault(); const x = new FormData(fd); const u = new URLSearchParams(location.hash.split('?')[1] || '');
+    u.set('p', 'date'); u.set('da', x.get('da') || ''); u.set('a', x.get('a') || ''); location.hash = fd.dataset.dates + '?' + u.toString();
+  });
+  document.querySelectorAll('[data-tsel]').forEach((sel) => sel.onchange = () => {
+    const [b, qs] = sel.dataset.tsel.split('?'); const u = new URLSearchParams(qs || ''); if (sel.value) u.set('t', sel.value); location.hash = b + '?' + u.toString();
+  });
+}
+const tickerOfIsin = (isin) => secInfo(isin).ticker || isin;
+
 // Periodo dei movimenti: tutto, ultimi giorni, anno in corso, un anno preciso o date scelte.
 function movesRange(p, da, a) {
   const t = M.today();
@@ -714,14 +754,16 @@ function movesRange(p, da, a) {
   const days = { '1m': 30, '3m': 91, '6m': 182, '1a': 365 }[p];
   return days ? [M.addDays(t, -days), t] : ['0000-01-01', '9999-12-31'];
 }
-function viewMoves(f, p, da, a) {
+function viewMoves(f, p, da, a, tk) {
   const items = [];
   for (const t of app.state.tx.values()) if (!t.corporate) items.push({ d: t.date, tm: t.time, type: 'trade', t });
   for (const m of app.state.mv.values()) if (['dividend', 'deposit', 'withdrawal', 'connection', 'promo'].includes(m.kind)) items.push({ d: m.valueDate || m.date, tm: m.time, type: m.kind, m });
   const years = [...new Set(items.map((i) => Number(i.d.slice(0, 4))))].sort((x, y) => y - x);
   const flt = { tutti: () => true, compravendite: (i) => i.type === 'trade', dividendi: (i) => i.type === 'dividend', versamenti: (i) => i.type === 'deposit' || i.type === 'withdrawal', costi: (i) => i.type === 'connection' }[f] || (() => true);
   const [from, to] = movesRange(p, da, a);
-  const list = items.filter(flt).filter((i) => i.d >= from && i.d <= to).sort((x, y) => (y.d + y.tm).localeCompare(x.d + x.tm));
+  const isinOf = (i) => (i.t ? i.t.isin : i.m.isin);
+  const tickers = [...new Set(items.map(isinOf).filter(Boolean).map(tickerOfIsin))].sort();
+  const list = items.filter(flt).filter((i) => i.d >= from && i.d <= to).filter((i) => !tk || (isinOf(i) && tickerOfIsin(isinOf(i)) === tk)).sort((x, y) => (y.d + y.tm).localeCompare(x.d + x.tm));
   const saleBy = new Map(); for (const s of app.res.secs.values()) for (const x of s.sales) saleBy.set(x.id, x);
   // Totali del periodo, in euro.
   const tot = { buy: 0, sell: 0, pl: 0, fees: 0, div: 0, dep: 0, n: list.length };
@@ -747,10 +789,9 @@ function viewMoves(f, p, da, a) {
     }
   }
   html = html.replace(/^<\/div>/, '') + (html ? '</div>' : '');
-  const q = (o) => { const x = { f, p, da, a, ...o }; return '#/movimenti?' + new URLSearchParams(Object.entries(x).filter(([, v]) => v)).toString(); };
+  const q = (o) => { const x = { f, p, da, a, t: tk, ...o }; return '#/movimenti?' + new URLSearchParams(Object.entries(x).filter(([, v]) => v)).toString(); };
   const fs = [['tutti', 'Tutti'], ['compravendite', 'Compravendite'], ['dividendi', 'Dividendi'], ['versamenti', 'Versamenti'], ['costi', 'Canoni']];
-  const ps = [['tutto', 'Sempre'], ['1m', '1 mese'], ['3m', '3 mesi'], ['6m', '6 mesi'], ['ytd', 'Da inizio anno'], ['1a', '12 mesi'], ...years.map((x) => ['y' + x, String(x)]), ['date', 'Date…']];
-  const summary = list.length ? `<div class="card" style="margin-bottom:6px"><div class="lbl">${p === 'tutto' ? 'Dall\'inizio' : `Dal ${dShort(from)} al ${dShort(to > M.today() ? M.today() : to)}`} · ${tot.n} movimenti</div>
+  const summary = list.length ? `<div class="card" style="margin-bottom:6px"><div class="lbl">${tk ? esc(tk) + ' · ' : ''}${p === 'tutto' ? 'Dall\'inizio' : `Dal ${dShort(from)} al ${dShort(to > M.today() ? M.today() : to)}`} · ${tot.n} movimenti</div>
     ${tot.buy ? `<div class="kv"><span>Acquisti</span><span>${eur(tot.buy)}</span></div>` : ''}
     ${tot.sell ? `<div class="kv"><span>Vendite</span><span>${eur(tot.sell)}</span></div><div class="kv"><span>Plus e minus realizzate (LIFO)</span><strong class="${cls(tot.pl)}">${eur(tot.pl, 2, { signed: true })}</strong></div>` : ''}
     ${tot.div ? `<div class="kv"><span>Dividendi netti dopo le tasse</span><strong class="up">${eur(tot.div)}</strong></div>` : ''}
@@ -759,8 +800,7 @@ function viewMoves(f, p, da, a) {
   </div>` : '';
   return `<header class="hero"><div class="top"><span class="brand">Movimenti</span>${eyeBtn()}</div>
   <div class="chips" style="margin-top:6px">${fs.map(([k, l]) => `<a class="chip ${k === f ? 'on' : ''}" href="${q({ f: k })}">${l}</a>`).join('')}</div>
-  <div class="chips" style="margin-top:8px" role="group" aria-label="Periodo">${ps.map(([k, l]) => `<a class="chip ${k === p ? 'on' : ''}" href="${q({ p: k, ...(k === 'date' ? {} : { da: '', a: '' }) })}">${l}</a>`).join('')}</div>
-  ${p === 'date' ? `<form id="f-dates" class="dates"><label>Dal<input type="date" name="da" value="${esc(da)}"></label><label>Al<input type="date" name="a" value="${esc(a)}"></label><button class="btn light">Mostra</button></form>` : ''}
+  ${filterBar('#/movimenti', { f, p, da, a, t: tk }, { years, tickers })}
   </header>
   <div class="pad wrap" style="max-width:760px">${summary}${html || '<div class="card">Nessun movimento in questo periodo.</div>'}</div>`;
 }

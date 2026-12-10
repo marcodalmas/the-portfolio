@@ -250,3 +250,4 @@ a.opp:hover { background: #faf9f6; color: var(--ink); }
 .dates label { display: grid; gap: 4px; }
 .dates input { height: 40px; border-radius: 6px; border: 1px solid #555; background: #1f1f1f; color: #fff; padding: 0 10px; font: inherit; font-size: 15px; color-scheme: dark; }
 .dates .btn { height: 40px; }
+.dates select { height: 40px; border-radius: 6px; border: 1px solid #555; background: #1f1f1f; color: #fff; padding: 0 10px; font: inherit; font-size: 15px; min-width: 170px; color-scheme: dark; }
