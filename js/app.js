@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -633,7 +633,7 @@ function viewMore(sub) {
   const back = `<a class="back" href="#/altro">${ICON.back}Altro</a>`;
   if (sub === 'importa') return `<header class="hero">${back}<h1>Importa file</h1></header><div class="pad wrap" style="max-width:760px"><div class="card stack">
     <p style="margin:0;font-size:15px;line-height:1.45">Dalla piattaforma web di DEGIRO, sezione <strong>Attività</strong>, scarica in formato <strong>CSV</strong> le <strong>Transazioni</strong> e l'<strong>Estratto conto</strong>. Puoi caricare anche file che si sovrappongono: i movimenti già presenti vengono saltati.</p>
-    <div class="drop" id="drop"><p>Trascina qui i due file CSV (o il file delle opportunità), oppure</p><label class="btn">Scegli i file<input type="file" id="files" accept=".csv,text/csv,.json,application/json" multiple></label></div>
+    <div class="drop" id="drop"><p>Trascina qui i due file CSV (o il file delle opportunità), oppure</p><label class="btn">Scegli i file<input type="file" id="files" multiple></label></div>
     <div id="imp-out">${app.importMsg || ''}</div></div></div>`;
   if (sub === 'costi') return viewCosts(back);
   if (sub === 'fisco') return viewTax(back);
