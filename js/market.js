@@ -57,6 +57,21 @@ export function fxLatest(ccy) {
   return ds.length ? t[ds[ds.length - 1]] : null;
 }
 
+// ---------- Finnhub: richieste in fila, al massimo ~55 al minuto ----------
+let fhLast = 0;
+async function fh(path) {
+  const k = keys().finnhub;
+  if (!k) return null;
+  const wait = fhLast + 1100 - Date.now();
+  if (wait > 0) await sleep(wait);
+  fhLast = Date.now();
+  const r = await fetch(`https://finnhub.io/api/v1/${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(k)}`);
+  if (r.status === 429) { await sleep(5000); return null; }
+  if (!r.ok) return null;
+  return r.json().catch(() => null);
+}
+const fhSym = (s) => String(s).replace('-', '.');
+
 // ---------- Quotazioni (Finnhub) ----------
 let quotes = load('quotes', {});
 export function getQuotes() { return quotes; }
@@ -65,12 +80,13 @@ export async function updateQuotes(symbols) {
   const k = keys().finnhub;
   if (!k) return { ok: false, reason: 'nokey' };
   let n = 0;
-  for (const s of symbols) {
+  for (const s of [...new Set(symbols)]) {
     if (!s) continue;
     try {
-      const j = await fetchJSON(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(s)}&token=${encodeURIComponent(k)}`);
+      const j = await fh(`quote?symbol=${encodeURIComponent(fhSym(s))}`);
       if (j && j.c) { quotes[s] = { price: j.c, prevClose: j.pc, change: j.d, pct: j.dp, t: j.t ? j.t * 1000 : Date.now(), fetched: Date.now() }; n++; }
     } catch {}
+    if (n % 10 === 0) save('quotes', quotes);
   }
   save('quotes', quotes);
   return { ok: true, n, at: Date.now() };
@@ -87,9 +103,36 @@ export async function tickerFromIsin(isin) {
   const k = keys().finnhub;
   if (!k) return null;
   try {
-    const j = await fetchJSON(`https://finnhub.io/api/v1/stock/profile2?isin=${encodeURIComponent(isin)}&token=${encodeURIComponent(k)}`);
+    const j = await fh(`stock/profile2?isin=${encodeURIComponent(isin)}`);
     return j && j.ticker ? j.ticker : null;
   } catch { return null; }
+}
+
+// Dati di base per la watchlist (Finnhub): nome, settore, capitalizzazione, beta, EPS, P/E, massimi e minimi a 52 settimane.
+let metrics = load('metrics', {}); // symbol → { fetched, name, industry, mcap (milioni $), beta, eps, pe, hi52, lo52, divYield }
+export function getMetrics(sym) { return metrics[sym] || null; }
+export async function updateMetrics(symbols, onProgress) {
+  if (!keys().finnhub) return;
+  let changed = 0;
+  for (const s of [...new Set(symbols)]) {
+    if (!s) continue;
+    const m = metrics[s];
+    if (m && Date.now() - m.fetched < 20 * 3600 * 1000) continue;
+    const j = await fh(`stock/metric?symbol=${encodeURIComponent(fhSym(s))}&metric=all`).catch(() => null);
+    const x = (j && j.metric) || {};
+    let prof = m && m.name ? { name: m.name, finnhubIndustry: m.industry, marketCapitalization: m.mcap } : null;
+    if (!prof || !m.profFetched || Date.now() - m.profFetched > 14 * 24 * 3600 * 1000) prof = (await fh(`stock/profile2?symbol=${encodeURIComponent(fhSym(s))}`).catch(() => null)) || prof || {};
+    metrics[s] = {
+      fetched: Date.now(), profFetched: prof && prof.name ? Date.now() : (m && m.profFetched) || 0,
+      name: prof.name || (m && m.name) || null, industry: prof.finnhubIndustry || (m && m.industry) || null,
+      mcap: n(x.marketCapitalization) || n(prof.marketCapitalization) || (m && m.mcap) || null,
+      beta: n(x.beta), eps: n(x.epsTTM ?? x.epsBasicExclExtraItemsTTM), pe: n(x.peTTM ?? x.peBasicExclExtraTTM),
+      hi52: n(x['52WeekHigh']), lo52: n(x['52WeekLow']), divYield: n(x.dividendYieldIndicatedAnnual) != null ? n(x.dividendYieldIndicatedAnnual) / 100 : null,
+    };
+    save('metrics', metrics);
+    if (++changed % 5 === 0 && onProgress) onProgress();
+  }
+  if (changed && onProgress) onProgress();
 }
 
 // ---------- Fondamentali e dividendi (Alpha Vantage) ----------
@@ -101,10 +144,19 @@ export function getDivCal(sym) { return (divCal[sym] || {}).list || []; }
 const avSym = (s) => String(s).replace('.', '-');
 let avBlockedUntil = load('avblock', 0);
 
-async function av(fn, sym) {
+// Alpha Vantage gratuito: 25 richieste al giorno e 5 al minuto. Le contiamo per non sprecarle.
+let avCount = load('avcount', { day: '', n: 0 });
+let avLast = 0;
+export function avLeft() { return avCount.day === today() ? Math.max(0, 25 - avCount.n) : 25; }
+async function av(fn, sym, extra = '') {
   const k = keys().alphavantage;
-  if (!k || Date.now() < avBlockedUntil) return null;
-  const j = await fetchJSON(`https://www.alphavantage.co/query?function=${fn}&symbol=${encodeURIComponent(avSym(sym))}&apikey=${encodeURIComponent(k)}`);
+  if (!k || Date.now() < avBlockedUntil || avLeft() <= 0) return null;
+  const wait = avLast + 13000 - Date.now();
+  if (wait > 0) await sleep(wait);
+  avLast = Date.now();
+  if (avCount.day !== today()) avCount = { day: today(), n: 0 };
+  avCount.n++; save('avcount', avCount);
+  const j = await fetchJSON(`https://www.alphavantage.co/query?function=${fn}&symbol=${encodeURIComponent(avSym(sym))}${extra}&apikey=${encodeURIComponent(k)}`);
   if (j && (j.Information || j.Note)) { // limite raggiunto: riprova domani
     avBlockedUntil = Date.now() + 6 * 3600 * 1000; save('avblock', avBlockedUntil); return null;
   }
@@ -118,8 +170,7 @@ export async function updateFundamentals(symbols, onProgress) {
   for (const s of symbols) {
     if (!s) continue;
     const f = funda[s];
-    if (!f || Date.now() - f.fetched > 20 * 3600 * 1000) {
-      if (calls && calls % 5 === 0) await sleep(61000); else if (calls) await sleep(1500);
+    if (!f || Date.now() - f.fetched > 72 * 3600 * 1000) {
       const j = await av('OVERVIEW', s).catch(() => null); calls++;
       if (j && j.Symbol) {
         funda[s] = { fetched: Date.now(), data: {
@@ -134,13 +185,34 @@ export async function updateFundamentals(symbols, onProgress) {
     }
     const d = divCal[s];
     if (!d || Date.now() - d.fetched > 6 * 24 * 3600 * 1000) {
-      if (calls && calls % 5 === 0) await sleep(61000); else if (calls) await sleep(1500);
       const j = await av('DIVIDENDS', s).catch(() => null); calls++;
       if (j && Array.isArray(j.data)) {
         divCal[s] = { fetched: Date.now(), list: j.data.slice(0, 16).map((x) => ({ ex: x.ex_dividend_date, pay: x.payment_date !== 'None' ? x.payment_date : null, decl: x.declaration_date !== 'None' ? x.declaration_date : null, amount: n(x.amount) })) };
         save('divcal', divCal); onProgress && onProgress();
       }
     }
+  }
+}
+
+// ---------- Storico prezzi settimanale (Alpha Vantage) ----------
+let hist = load('hist', {}); // symbol → { fetched, w: [[data, chiusura], ...] } dal 2024
+export function getSeries(sym) { return (hist[sym] || {}).w || null; }
+export function historyStatus(symbols) { const s = [...new Set(symbols.filter(Boolean))]; return { have: s.filter((x) => hist[x]).length, total: s.length }; }
+// held: titoli in portafoglio (si aggiornano ogni settimana); past: titoli venduti (si scaricano una volta sola).
+export async function updateHistory(held, past, onProgress) {
+  const todo = [];
+  for (const s of new Set(held)) if (s && (!hist[s] || Date.now() - hist[s].fetched > 6 * 24 * 3600 * 1000)) todo.push(s);
+  for (const s of new Set(past)) if (s && !hist[s] && !held.includes(s)) todo.push(s);
+  for (const s of todo) {
+    const j = await av('TIME_SERIES_WEEKLY', s).catch(() => null);
+    if (!j) { if (avLeft() <= 0 || Date.now() < avBlockedUntil) break; continue; }
+    const ts = j['Weekly Time Series'];
+    if (ts) {
+      const w = Object.entries(ts).filter(([d]) => d >= '2024-01-01').map(([d, v]) => [d, n(v['4. close'])]).filter((x) => x[1] != null).sort((a, b) => a[0].localeCompare(b[0]));
+      hist[s] = { fetched: Date.now(), w };
+    } else hist[s] = { fetched: Date.now(), w: [] }; // simbolo non trovato: non riprovare ogni volta
+    save('hist', hist);
+    onProgress && onProgress();
   }
 }
 

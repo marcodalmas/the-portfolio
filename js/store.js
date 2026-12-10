@@ -134,7 +134,7 @@ export class Store {
   // Decifra tutto: restituisce una mappa per tipo (prefisso dell'id: tx, mv, sec, cfg).
   async loadState() {
     const recs = await this.rawAll();
-    const state = { tx: new Map(), mv: new Map(), sec: new Map(), cfg: {} };
+    const state = { tx: new Map(), mv: new Map(), sec: new Map(), opp: new Map(), cfg: {} };
     for (const r of recs) {
       if (r.deleted) continue;
       let obj;

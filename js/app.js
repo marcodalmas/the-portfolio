@@ -5,8 +5,10 @@ import { parseTransactions, parseAccount, parseCSV, detectKind } from './degiro.
 import { compute, valuate, simulateSale, TAX } from './engine.js';
 import * as M from './market.js';
 import { KNOWN } from './known.js';
+import { buildHistory, periodReturn } from './history.js';
+import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.1.1';
+const VERSION = '1.2.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -40,6 +42,7 @@ const ICON = {
   div: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg>',
   moves: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 7h13M7 7l3-3M7 7l3 3M17 17H4M17 17l-3-3M17 17l-3 3"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>',
+  opp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>',
   eye: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   eyeOff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>',
   refresh: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>',
@@ -141,6 +144,7 @@ function recompute() {
   const quotes = {}; const q = M.getQuotes();
   for (const p of app.res.positions) if (p.ticker && q[p.ticker]) quotes[p.isin] = q[p.ticker];
   app.val = valuate(app.res, quotes, (c) => M.fxLatest(c) || 1);
+  app.histCache = null;
 }
 
 // Aggiorna cambi, quotazioni, dividendi annunciati e, se configurata, la sincronizzazione.
@@ -164,9 +168,60 @@ async function refreshAll(manual) {
     if (!r.ok && manual) toast('Per i prezzi aggiornati serve la chiave Finnhub (Altro → Impostazioni).', 4000);
     app.lastUpdate = Date.now();
     recompute(); render();
-    M.updateFundamentals(syms, () => { recompute(); render(); }).catch(() => {});
+    backgroundUpdates(syms);
   } finally { app.busy = false; renderStatus(); }
 }
+
+// Aggiornamenti lenti in sottofondo: quotazioni della watchlist, dati di base, fondamentali e storico prezzi.
+let bgRunning = false;
+async function backgroundUpdates(held) {
+  if (bgRunning) return; bgRunning = true;
+  const opps = [...app.state.opp.keys()];
+  const refresh = () => { recompute(); softRender(); };
+  try {
+    const finn = (async () => {
+      await M.updateQuotes(opps.filter((t) => !held.includes(t))); refresh();
+      await M.updateMetrics([...held, ...opps], refresh);
+    })().catch(() => {});
+    const alpha = (async () => {
+      await M.updateFundamentals(held, refresh);
+      await M.updateHistory(held, pastTickers(), refresh);
+    })().catch(() => {});
+    await Promise.all([finn, alpha]);
+  } finally { bgRunning = false; }
+}
+// Ridisegna senza disturbare: non mentre stai scrivendo in un campo, e senza spostare la pagina.
+function softRender() {
+  const a = document.activeElement;
+  if (a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName)) return;
+  if (document.querySelector('details[open] form')) return;
+  app._keepScroll = true; render();
+}
+function pastTickers() {
+  const held = new Set(app.res.positions.map((p) => p.isin));
+  const out = new Set();
+  for (const t of app.state.tx.values()) if (!held.has(t.isin)) { const tk = secInfo(t.isin).ticker; if (tk) out.add(tk); }
+  return [...out];
+}
+function history() {
+  if (app.histCache) return app.histCache;
+  const q = M.getQuotes();
+  app.histCache = buildHistory({
+    trades: [...app.state.tx.values()], cash: [...app.state.mv.values()],
+    symOf: (isin) => secInfo(isin).ticker || null, series: (t) => M.getSeries(t), fx: (c, d) => M.fx(c, d) || M.fxLatest(c),
+    nowQuote: (isin) => { const t = secInfo(isin).ticker; return t && q[t] ? q[t].price : null; }, today: M.today(),
+  });
+  return app.histCache;
+}
+// Larghezza utile per i grafici, in pixel.
+function cw(frac = 1) {
+  const vw = window.innerWidth;
+  if (vw < 900) return vw - 24 - 30;
+  const main = Math.min(1120, vw - 240 - 72);
+  return (frac < 1 ? (main - 18) * frac : main) - 30;
+}
+const kfmt = (v) => (app.hide ? '' : Math.abs(v) >= 1000 ? fmt(v / 1000, Math.abs(v) < 10000 ? 1 : 0) + 'k' : fmt(v, 0));
+const parseNum = (x) => { const v = parseFloat(String(x ?? '').trim().replace(/\./g, '').replace(',', '.').replace('−', '-')); return Number.isFinite(v) ? v : null; };
 
 async function saveSec(isin, patch) {
   const cur = app.state.sec.get(isin) || {};
@@ -187,7 +242,7 @@ function syncSoon() {
 }
 
 // ---------- Struttura ----------
-const NAV = [['#/', 'Portafoglio', 'chart'], ['#/dividendi', 'Dividendi', 'div'], ['#/movimenti', 'Movimenti', 'moves'], ['#/altro', 'Altro', 'more']];
+const NAV = [['#/', 'Portafoglio', 'chart'], ['#/opportunita', 'Opportunità', 'opp'], ['#/dividendi', 'Dividendi', 'div'], ['#/movimenti', 'Movimenti', 'moves'], ['#/altro', 'Altro', 'more']];
 function shell(active, content) {
   const nav = (cl) => NAV.map(([h, l, i]) => `<a href="${h}" class="${active === h ? 'on' : ''}"${active === h ? ' aria-current="page"' : ''}>${ICON[i]}${l}</a>`).join('');
   return `<div class="shell">
@@ -213,6 +268,8 @@ function lastImportText() {
 function wire() {
   const e = $('#eye'); if (e) e.onclick = () => { app.hide = !app.hide; localStorage.setItem('tp.hide', app.hide ? '1' : '0'); render(); };
   const r = $('#status'); if (r) r.onclick = () => refreshAll(true);
+  document.querySelectorAll('[data-period]').forEach((b) => b.onclick = () => { app.period = b.dataset.period; app._keepScroll = true; render(); });
+  wireCharts();
   renderStatus();
 }
 
@@ -225,6 +282,7 @@ function render() {
   let html, active = '#/';
   if (!parts.length) html = viewPortfolio();
   else if (parts[0] === 't') html = viewTitle(decodeURIComponent(parts[1]));
+  else if (parts[0] === 'opportunita') { active = '#/opportunita'; html = parts[1] ? viewOppDetail(decodeURIComponent(parts[1])) : viewOpps(params.get('f') || 'tutte', params.get('o') || 'sconto'); }
   else if (parts[0] === 'dividendi') { active = '#/dividendi'; html = viewDividends(Number(params.get('y')) || thisYear()); }
   else if (parts[0] === 'movimenti') { active = '#/movimenti'; html = viewMoves(params.get('f') || 'tutti', Number(params.get('y')) || 0); }
   else { active = '#/altro'; html = viewMore(parts[1] || ''); }
@@ -233,6 +291,7 @@ function render() {
   wire();
   if (parts[0] === 't') wireTitle(decodeURIComponent(parts[1]));
   if (parts[0] === 'altro') wireMore(parts[1] || '');
+  if (parts[0] === 'opportunita') wireOpps(parts[1] ? decodeURIComponent(parts[1]) : null);
   if (app._keepScroll) window.scrollTo(0, scroll); app._keepScroll = false;
 }
 
@@ -280,7 +339,7 @@ function viewPortfolio() {
       <div><div class="lbl" style="font-size:9.5px">Realizzato ${y}</div><div class="v ${cls(fy.result)}">${eur(fy.result, 2, { signed: true })}</div><div class="s">LIFO, commissioni incl.</div></div>
       <div><div class="lbl" style="font-size:9.5px">Costo LIFO</div><div class="v">${eur(v.cost)}</div><div class="s">versati ${app.hide ? '•••' : fmt(res.deposits.reduce((a, d) => a + d.amount, 0), 0)}</div></div>
     </div></header>
-  <div class="pad wrap"><div class="cols"><section>
+  <div class="pad wrap">${trendBlock()}<div class="cols"><section>
     <div class="sechead"><h2 class="sec">Posizioni</h2><span class="n muted" style="font-size:12px">${v.rows.length} titoli</span></div>
     <div class="tbl">
       <div class="tr head lbl" style="font-size:9.5px"><span>Titolo</span><span class="r">Prezzo · oggi</span><span class="r">Valore · peso</span><span class="r">P/L lordo</span>
@@ -302,7 +361,7 @@ function viewPortfolio() {
       <div class="n down" style="font-size:20px;font-weight:700;margin-top:4px">${eur(res.minusTotal)}</div>
       <div class="n muted" style="font-size:11.5px;line-height:1.45">${res.minus.map((p) => `${app.hide ? '•••' : fmt(p.left, 0) + ' €'} scade ${p.expires}`).join('<br>') || 'nessuna'}</div>
     </a>
-  </section></div></div>`;
+  </section></div>${analysisBlock()}</div>`;
 }
 
 function emptyState() {
@@ -335,7 +394,8 @@ function viewTitle(isin) {
   const plNet = r.pl > 0 ? r.pl * (1 - TAX) : r.pl;
   const fxEffect = r.plPct != null && r.plLocalPct != null ? (r.plPct - r.plLocalPct) * 100 : null;
   const dps = expDivPerShare(info.ticker); const expYear = dps ? dps * r.qty : null;
-  const hedge = info.hedge || {};
+  const opp = info.ticker ? app.state.opp.get(info.ticker) : null;
+  const hedge = opp ? { fund: opp.fund, entry: opp.entry, since: [opp.quarter, opp.year].filter(Boolean).join(' ') } : (info.hedge || {});
   const maxLotGain = Math.max(1, ...r.lots.map((l) => Math.abs(l.qty * (r.price / r.rate - l.perShare))));
   const lots = r.lots.map((l) => {
     const g = r.price != null ? l.qty * (r.price / r.rate - l.perShare) : null;
@@ -343,7 +403,8 @@ function viewTitle(isin) {
     <div style="display:flex;align-items:center;gap:8px;margin-top:6px"><div class="bar"><i style="width:${g == null ? 0 : Math.round(Math.abs(g) / maxLotGain * 100)}%;background:${g < 0 ? 'var(--down)' : 'var(--up)'}"></i></div><span class="muted" style="font-size:11.5px;width:150px;text-align:right">${cur(l.localPerShare, ccy)} · ${eur(l.perShare)}/az.</span></div></div>`;
   }).join('');
   return head + `<div class="pad wrap"><div class="cols"><div>
-  <section class="card">
+  ${priceChart(isin, r, hedge.entry)}
+  <section class="card" style="margin-top:10px">
     <div class="lbl">La tua posizione</div>
     <div class="kv"><span>Azioni</span><strong>${fmt(r.qty, r.qty % 1 ? 2 : 0)}</strong></div>
     <div class="kv"><span>Prezzo medio di carico</span><span><strong>${cur(r.avgLocal, ccy)}</strong> · ${eur(r.avgEur)}</span></div>
@@ -373,13 +434,13 @@ function viewTitle(isin) {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div class="lbl">${esc(hedge.fund || 'Fondo seguito')}</div>
     <div class="n" style="font-size:13.5px;margin-top:4px">${hedge.entry ? `Ingresso stimato ${cur(Number(hedge.entry), ccy)}${hedge.since ? ', dal ' + esc(hedge.since) : ''}` : 'Nessun riferimento impostato'}</div></div>
     <div class="n" style="text-align:right">${hedge.entry && r.price ? `<div style="font-size:15px;font-weight:700">${pct(r.price / Number(hedge.entry) - 1, 1)}</div><div class="muted" style="font-size:11px">rispetto all'ingresso</div>` : ''}</div></div>
-    <details style="margin-top:8px"><summary class="n" style="font-size:12.5px;color:var(--blue);cursor:pointer;min-height:32px;display:flex;align-items:center">Modifica</summary>
+ ${opp ? `<a class="n" href="#/opportunita/${encodeURIComponent(opp.ticker)}" style="display:flex;align-items:center;min-height:36px;font-size:12.5px;margin-top:6px">Apri nella watchlist delle opportunità ›</a>` : `<details style="margin-top:8px"><summary class="n" style="font-size:12.5px;color:var(--blue);cursor:pointer;min-height:32px;display:flex;align-items:center">Modifica</summary>
     <form id="f-hedge" class="cards2" style="margin-top:8px">
       <label class="field">Fondo<input class="small" name="fund" value="${esc(hedge.fund || '')}"></label>
       <label class="field">Prezzo d'ingresso (${esc(sym(ccy))})<input class="small" name="entry" inputmode="decimal" value="${hedge.entry ? esc(String(hedge.entry).replace('.', ',')) : ''}"></label>
       <label class="field">Da quando<input class="small" name="since" value="${esc(hedge.since || '')}" placeholder="Q1 2026"></label>
       <label class="field">Ticker<input class="small" name="ticker" value="${esc(info.ticker || '')}"></label>
-      <button class="btn" style="grid-column:1/-1">Salva</button></form></details>
+      <button class="btn" style="grid-column:1/-1">Salva</button></form></details>`}
   </section>
   </div><div>
   ${simBlock(r)}
@@ -412,6 +473,12 @@ function simBlock(r) {
 
 function wireTitle(isin) {
   const r = app.val.rows.find((x) => x.isin === isin);
+  const tk = secInfo(isin).ticker;
+  // Storico del titolo mancante: lo chiedo subito, con precedenza sugli altri.
+  if (tk && !M.getSeries(tk) && M.keys().alphavantage && !app._histAsked?.[tk]) {
+    (app._histAsked ||= {})[tk] = 1;
+    M.updateHistory([tk], [], () => { if ((location.hash || '').includes(encodeURIComponent(isin))) softRender(); }).catch(() => {});
+  }
   const fh = $('#f-hedge');
   if (fh) fh.onsubmit = async (e) => {
     e.preventDefault();
@@ -566,7 +633,7 @@ function viewMore(sub) {
   const back = `<a class="back" href="#/altro">${ICON.back}Altro</a>`;
   if (sub === 'importa') return `<header class="hero">${back}<h1>Importa da DEGIRO</h1></header><div class="pad wrap" style="max-width:760px"><div class="card stack">
     <p style="margin:0;font-size:15px;line-height:1.45">Dalla piattaforma web di DEGIRO, sezione <strong>Attività</strong>, scarica in formato <strong>CSV</strong> le <strong>Transazioni</strong> e l'<strong>Estratto conto</strong>. Puoi caricare anche file che si sovrappongono: i movimenti già presenti vengono saltati.</p>
-    <div class="drop" id="drop"><p>Trascina qui i due file CSV, oppure</p><label class="btn">Scegli i file<input type="file" id="files" accept=".csv,text/csv" multiple></label></div>
+    <div class="drop" id="drop"><p>Trascina qui i due file CSV (o il file delle opportunità), oppure</p><label class="btn">Scegli i file<input type="file" id="files" accept=".csv,text/csv,.json,application/json" multiple></label></div>
     <div id="imp-out">${app.importMsg || ''}</div></div></div>`;
   if (sub === 'costi') return viewCosts(back);
   if (sub === 'fisco') return viewTax(back);
@@ -708,6 +775,16 @@ async function importFiles(files) {
   for (const f of files) {
     try {
       const text = await f.text();
+      if (/\.json$/i.test(f.name) || text.trim().startsWith('{')) {
+        const data = JSON.parse(text);
+        if (data.kind !== 'tp-opportunita' || !Array.isArray(data.items)) throw new Error('file JSON non riconosciuto');
+        const items = data.items.filter((o) => o && o.ticker).map((o) => ['opp:' + o.ticker, { ...o, ticker: String(o.ticker).toUpperCase() }]);
+        await app.store.putMany(items); items.forEach(([id, o]) => app.state.opp.set(o.ticker, o));
+        if (data.budget && !app.state.cfg.budget) await saveCfg({ budget: data.budget });
+        lines.push(`<div class="kv"><span>${esc(f.name)} · Opportunità</span><span>${items.length} titoli</span></div>`);
+        addedMv += items.length;
+        continue;
+      }
       const kind = detectKind(parseCSV(text.slice(0, 2000)));
       if (kind === 'transactions') {
         const items = parseTransactions(text); const fresh = items.filter((t) => !app.state.tx.has(t.id));
@@ -725,6 +802,215 @@ async function importFiles(files) {
   const o2 = $("#imp-out"); if (o2) o2.innerHTML = app.importMsg;
   syncSoon();
   if (addedTx + addedMv) refreshAll();
+}
+
+// ---------- Andamento nel tempo ----------
+const PERIODS = [['1M', 30], ['3M', 91], ['6M', 182], ['YTD', 0], ['1A', 365], ['Tutto', null]];
+function periodStart(key, first) {
+  const t = M.today();
+  if (key === 'YTD') return t.slice(0, 4) + '-01-01';
+  const p = PERIODS.find((x) => x[0] === key);
+  return p && p[1] ? M.addDays(t, -p[1]) : first;
+}
+function trendBlock() {
+  const H = history(); const pts = H.points;
+  if (pts.length < 3) return '';
+  const key = app.period || '1A';
+  const from = periodStart(key, pts[0].d);
+  let i0 = pts.findIndex((p) => p.d >= from); if (i0 < 0) i0 = 0; if (i0 > 0) i0--; // parto dall'ultimo punto prima dell'inizio
+  const sel = pts.slice(i0);
+  const ret = periodReturn(pts, sel[0].d, sel[sel.length - 1].d);
+  const all = [...new Set([...app.res.positions.map((p) => p.ticker), ...pastTickers()].filter(Boolean))];
+  const st = M.historyStatus(all);
+  const missing = st.total - st.have;
+  const xs = sel.map((p) => p.d);
+  const chart = lineChart({
+    xs, width: cw(), height: 200, label: 'Valore del portafoglio e capitale versato nel tempo',
+    series: [
+      { name: 'Valore (titoli + liquidità)', values: sel.map((p) => p.total), color: '#1f78c8', area: true },
+      { name: 'Capitale versato', values: sel.map((p) => p.deposits), color: '#6b6b6b', dash: true },
+    ],
+    yfmt: kfmt, xfmt: (d) => { const [y, m] = d.split('-'); return MESI[Number(m) - 1] + (key === 'Tutto' || key === '1A' ? " '" + y.slice(2) : ''); },
+    capfmt: (i) => { const p = sel[i]; const g = p.total - p.deposits; return `<strong>${dShort(p.d)}</strong> · valore <strong>${eur(p.total, 0)}</strong> · versati ${eur(p.deposits, 0)} · guadagno <span class="${cls(g)}">${eur(g, 0, { signed: true })}</span>${p.missing.length ? ` <span title="Prezzo stimato">*</span>` : ''}`; },
+  });
+  return `<section class="card" style="margin-bottom:14px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+      <div><div class="lbl">Andamento</div>
+      ${ret ? `<div class="n ${cls(ret.gain)}" style="font-size:20px;font-weight:700;margin-top:4px">${eur(ret.gain, 0, { signed: true })} <span style="font-size:15px">(${pct(ret.pct, 1)})</span></div>
+      <div class="n muted" style="font-size:12px">rendimento ${key === 'Tutto' ? 'dall\'inizio' : 'nel periodo'}, al netto dei versamenti${ret.flows ? ' (' + eur(ret.flows, 0) + ' versati)' : ''}</div>` : ''}</div>
+      <div class="chips" role="group" aria-label="Periodo">${PERIODS.map(([k]) => `<button type="button" class="chip ${k === key ? 'on' : ''}" data-period="${k}" aria-pressed="${k === key}">${k}</button>`).join('')}</div>
+    </div>
+    ${chart}
+    ${missing > 0 ? `<p class="note">${M.keys().alphavantage ? `Storico prezzi scaricato per ${st.have} titoli su ${st.total}: si completa da solo nei prossimi giorni (Alpha Vantage gratuito permette 25 richieste al giorno). Fino ad allora, per i titoli mancanti uso l'ultimo prezzo di acquisto o vendita (*).` : 'Per lo storico dei prezzi serve la chiave Alpha Vantage (Altro → Impostazioni). Senza, uso i prezzi di acquisto e vendita.'}</p>` : ''}
+  </section>`;
+}
+
+// ---------- Composizione e risultati ----------
+function analysisBlock() {
+  const v = app.val; if (!v.rows.length) return '';
+  const weights = barsH(v.rows.map((r) => ({ label: r.ticker || r.name, sub: r.short || r.name, value: r.weight, text: pct(r.weight, 1, false), href: '#/t/' + encodeURIComponent(r.isin) })), { label: 'Peso dei titoli' });
+  const sect = {};
+  for (const r of v.rows) { const m = r.ticker && M.getMetrics(r.ticker); const k = (m && m.industry) || 'Settore non disponibile'; sect[k] = (sect[k] || 0) + (r.mv ?? r.costEur); }
+  const sectors = Object.entries(sect).sort((a, b) => b[1] - a[1]).map(([k, val]) => ({ label: k, value: val / v.value, text: pct(val / v.value, 1, false) }));
+  const pl = v.rows.filter((r) => r.pl != null).sort((a, b) => b.pl - a.pl).map((r) => ({ label: r.ticker || r.name, sub: pct(r.plPct, 1), value: r.pl, text: eur(r.pl, 0, { signed: true }), href: '#/t/' + encodeURIComponent(r.isin) }));
+  const years = Object.keys(app.res.fiscal).sort();
+  const yrs = years.map((y) => { const f = app.res.fiscal[y], d = app.res.div[y]; return { label: y, sub: d ? 'dividendi netti ' + eur(d.netEur - d.tax[app.state.cfg.taxMode || 'netto'], 0) : '', value: f.result, text: eur(f.result, 0, { signed: true }) }; });
+  return `<section style="margin-top:16px"><div class="sechead"><h2 class="sec">Composizione e risultati</h2></div>
+  <div class="grid2">
+    <div class="card"><div class="lbl">Peso nel portafoglio</div>${weights}</div>
+    <div class="card"><div class="lbl">Per settore</div>${barsH(sectors, { label: 'Peso per settore' })}${sectors.length === 1 && sectors[0].label === 'Settore non disponibile' ? '<p class="note">I settori arrivano da Finnhub al prossimo aggiornamento.</p>' : ''}</div>
+    <div class="card"><div class="lbl">Guadagno o perdita latente per titolo</div>${barsH(pl, { diverging: true, label: 'Guadagno o perdita per titolo' })}</div>
+    <div class="card"><div class="lbl">Plus e minus realizzate per anno</div>${barsH(yrs, { diverging: true, label: 'Risultato per anno' })}<p class="note">Risultato fiscale dell'anno (quello dichiarato, se l'hai inserito in Fisco e minus).</p></div>
+  </div></section>`;
+}
+
+// ---------- Grafico del titolo ----------
+function priceChart(isin, r, entry) {
+  const tk = r.ticker; const s = tk ? M.getSeries(tk) : null;
+  const trades = [...app.state.tx.values()].filter((t) => t.isin === isin && !t.corporate).sort((a, b) => a.date.localeCompare(b.date));
+  if (!s || !s.length) return `<section class="card"><div class="lbl">Andamento del prezzo</div><p class="note">${M.keys().alphavantage ? 'Sto scaricando lo storico dei prezzi: il grafico compare tra qualche secondo (o al prossimo aggiornamento, se il limite giornaliero di Alpha Vantage è esaurito).' : 'Per il grafico serve la chiave Alpha Vantage (Altro → Impostazioni).'}</p></section>`;
+  const start = M.addDays(trades.length ? trades[0].date : M.today(), -182);
+  const pts = s.filter(([d]) => d >= start);
+  if (r.price != null && (!pts.length || pts[pts.length - 1][0] < M.today())) pts.push([M.today(), r.price]);
+  const xs = pts.map((p) => p[0]);
+  const markers = trades.filter((t) => t.date >= xs[0]).map((t) => ({ x: t.date, y: t.price, kind: t.qty > 0 ? 'buy' : 'sell', title: `${t.qty > 0 ? 'Acquisto' : 'Vendita'} di ${fmt(Math.abs(t.qty), 0)} a ${fmt(t.price)} il ${dShort(t.date)}` }));
+  const hl = [{ y: r.avgLocal, label: 'Prezzo medio ' + fmt(r.avgLocal), color: '#121212', dash: '5 4' }];
+  if (entry) hl.push({ y: Number(entry), label: 'Ingresso fondo ' + fmt(Number(entry)), color: '#1f78c8', dash: '2 3' });
+  const first = pts[0][1], last = pts[pts.length - 1][1];
+  return `<section class="card"><div class="lbl">Andamento del prezzo · settimanale</div>
+    ${lineChart({ xs, width: cw(window.innerWidth >= 900 ? 2 / 3 : 1), height: 190, label: `Prezzo di ${tk} con acquisti e vendite`, series: [{ name: tk, values: pts.map((p) => p[1]), color: '#1f78c8' }],
+      markers, hlines: hl, yfmt: (v) => fmt(v, v < 100 ? 1 : 0), xfmt: (d) => { const [y, m] = d.split('-'); return MESI[Number(m) - 1] + " '" + y.slice(2); },
+      capfmt: (i) => `<strong>${dShort(pts[i][0])}</strong> · ${cur(pts[i][1], r.ccy)} · <span class="${clsP(pts[i][1] / first - 1)}">${pct(pts[i][1] / first - 1, 1)}</span> dall'inizio del grafico` })}
+    <div class="legend" style="margin-top:4px"><span><b class="tri up"></b>tuoi acquisti</span><span><b class="tri dn"></b>tue vendite</span><span><i style="border-color:#121212;border-top-style:dashed"></i>prezzo medio</span>${entry ? '<span><i style="border-color:#1f78c8;border-top-style:dotted"></i>ingresso del fondo</span>' : ''}</div>
+  </section>`;
+}
+
+// ---------- Opportunità ----------
+function oppCalc(o) {
+  const q = M.getQuotes()[o.ticker] || {}; const m = M.getMetrics(o.ticker) || {};
+  const price = q.price ?? null;
+  const disc = o.entry && price != null ? (o.entry - price) / o.entry : null; // positivo = sotto il prezzo d'ingresso del fondo
+  const fundBets = o.fundShares && o.entry ? o.fundShares * o.entry : null;
+  const shareCo = o.fundShares && price != null && m.mcap ? (o.fundShares * price) / (m.mcap * 1e6) : null;
+  const pos = app.res.positions.find((p) => p.ticker === o.ticker);
+  const row = pos ? app.val.rows.find((r) => r.isin === pos.isin) : null;
+  return { q, m, price, disc, fundBets, shareCo, pos, invested: pos ? pos.costEur : 0, value: row ? row.mv : null, dayPct: q.prevClose ? price / q.prevClose - 1 : null, name: m.name || o.name || '' };
+}
+function budgetRows() {
+  const items = [...app.state.opp.values()].filter((o) => o.budget);
+  const tot = app.state.cfg.budget || 0;
+  const withBets = items.map((o) => ({ o, c: oppCalc(o) }));
+  const sum = withBets.reduce((a, x) => a + (x.c.fundBets || 0), 0);
+  return withBets.map(({ o, c }) => { const share = sum ? (c.fundBets || 0) / sum : 0; return { o, c, share, planned: tot * share, delta: tot * share - c.invested }; }).sort((a, b) => b.planned - a.planned);
+}
+function viewOpps(f, order) {
+  const list = [...app.state.opp.values()].map((o) => ({ o, c: oppCalc(o) }));
+  const head = `<header class="hero"><div class="top"><span class="brand">Opportunità</span>${eyeBtn()}</div>`;
+  if (!list.length) return head + `</header><div class="pad wrap" style="max-width:760px"><div class="card stack"><p style="margin:0;font-size:15px;line-height:1.45">Qui segui i titoli comprati dai grandi fondi e quanto il prezzo è lontano dal loro ingresso. Per caricare la tua lista, importa il file <strong>opportunita.json</strong> da Altro → Importa, oppure aggiungi un titolo a mano.</p>
+    <a class="btn block" href="#/altro/importa">Importa la lista</a><a class="btn light block" href="#/opportunita/nuovo">Aggiungi un titolo</a></div></div>`;
+  const under = list.filter((x) => x.c.disc != null && x.c.disc > 0).length;
+  const br = budgetRows(); const tot = app.state.cfg.budget || 0; const inv = br.reduce((a, x) => a + x.c.invested, 0);
+  let rows = list.filter(({ o, c }) => f === 'sconto' ? c.disc > 0 : f === 'budget' ? o.budget : f === 'miei' ? !!c.pos : true);
+  rows.sort((a, b) => order === 'nome' ? a.o.ticker.localeCompare(b.o.ticker) : order === 'fondo' ? (b.c.fundBets || 0) - (a.c.fundBets || 0) : (b.c.disc ?? -9) - (a.c.disc ?? -9));
+  const maxD = Math.min(1, Math.max(0.05, ...rows.map((x) => Math.abs(x.c.disc || 0)))); // oltre il 100% la barra resta piena
+  const items = rows.map(({ o, c }) => {
+    const w = c.disc == null ? 0 : Math.min(50, Math.max(0.5, Math.abs(c.disc) / maxD * 50));
+    return `<a class="opp" href="#/opportunita/${encodeURIComponent(o.ticker)}">
+      <div class="l1"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="tk">${esc(o.ticker)}</span><span class="nm">${esc(c.name)}</span>${o.budget ? '<span class="badge-b">budget</span>' : ''}${c.pos ? '<span class="badge-b">in portafoglio</span>' : ''}</span>
+      <span class="px">${c.price != null ? cur(c.price, 'USD') : '—'} <span class="${clsP(c.dayPct)}" style="font-size:12px;font-weight:600">${c.dayPct != null ? arrowP(c.dayPct) + pct(Math.abs(c.dayPct), 1, false) : ''}</span></span></div>
+      <div class="l2"><span class="hb div" aria-hidden="true"><i class="${c.disc < 0 ? 'neg' : 'pos'}" style="${c.disc < 0 ? `right:50%;width:${w}%` : `left:50%;width:${w}%`}"></i><em></em></span>
+      <span class="pct ${c.disc > 0 ? 'up' : c.disc < 0 ? 'down' : ''}">${c.disc == null ? '—' : c.disc > 0 ? 'sconto ' + pct(c.disc, 1, false) : 'sopra di ' + pct(-c.disc, 1, false)}</span></div>
+      <div class="l3">${esc(o.fund || 'Fondo')} ${o.entry ? `${esc([o.quarter, o.year].filter(Boolean).join(' '))} a ${cur(o.entry, 'USD')}` : ''}${c.shareCo != null ? ` · ${pct(c.shareCo, c.shareCo < 0.01 ? 2 : 1, false)} della società` : ''}${o.target || c.invested ? ` · tu: ${o.target ? 'obiettivo ' + eur(o.target, 0) : ''}${o.target && c.invested ? ', ' : ''}${c.invested ? 'investiti ' + eur(c.invested, 0) : ''}` : ''}${o.crash ? ` · al prossimo crollo ${eur(o.crash, 0)}` : ''}</div>
+    </a>`;
+  }).join('');
+  const fs = [['tutte', 'Tutte'], ['sconto', 'Sotto l\'ingresso'], ['budget', 'Nel budget'], ['miei', 'In portafoglio']];
+  const os = [['sconto', 'Sconto'], ['fondo', 'Peso del fondo'], ['nome', 'Nome']];
+  const qs = (ff, oo) => `#/opportunita?f=${ff}&o=${oo}`;
+  return head + `<div class="stats">
+      <div><div class="lbl" style="font-size:9.5px">Sotto l'ingresso</div><div class="v">${under} su ${list.length}</div><div class="s">titoli seguiti</div></div>
+      <div><div class="lbl" style="font-size:9.5px">Budget</div><div class="v">${eur(tot, 0)}</div><div class="s">${br.length} titoli</div></div>
+      <div><div class="lbl" style="font-size:9.5px">Investiti</div><div class="v">${eur(inv, 0)}</div><div class="s">${tot ? pct(inv / tot, 0, false) + ' del budget' : ''}</div></div>
+    </div></header>
+  <div class="pad wrap"><div class="cols rev">
+  <section class="side-col"><div class="card" style="margin-bottom:14px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div class="lbl">Budget investimenti</div>
+    <label class="n" style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px">Totale € <input id="budget" inputmode="decimal" value="${tot ? fmt(tot, 0) : ''}" aria-label="Budget totale in euro" style="width:96px;height:34px;text-align:right;border:1px solid #b9b5aa;border-radius:4px;padding:0 8px;font-family:var(--sans)"></label></div>
+    ${br.length ? pairedBars(br.map((x) => ({ label: x.o.ticker, a: x.planned, b: x.c.invested, aText: eur(x.planned, 0), bText: eur(x.c.invested, 0), note: x.delta > 0.5 ? 'mancano ' + eur(x.delta, 0) : x.delta < -0.5 ? 'oltre di ' + eur(-x.delta, 0) : 'in linea', href: '#/opportunita/' + encodeURIComponent(x.o.ticker) })), { aName: 'Previsto', bName: 'Investito' }) : '<p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p>'}
+    <p class="note">Il budget si divide in proporzione a quanto il fondo ha investito in ciascun titolo (azioni del fondo × prezzo d'ingresso). Investito = quanto hai speso finora, commissioni comprese.</p>
+  </div></section>
+  <section>
+    <div class="chips" role="group" aria-label="Filtro">${fs.map(([k, l]) => `<a class="chip ${k === f ? 'on' : ''}" href="${qs(k, order)}">${l}</a>`).join('')}</div>
+    <div class="chips" role="group" aria-label="Ordine" style="margin:8px 0 10px"><span class="n muted" style="font-size:12px;align-self:center">Ordina per</span>${os.map(([k, l]) => `<a class="chip ${k === order ? 'on' : ''}" href="${qs(f, k)}">${l}</a>`).join('')}</div>
+    <div class="card" style="padding:0">${items || '<p class="note" style="padding:12px 14px">Nessun titolo con questo filtro.</p>'}</div>
+    <p class="note" style="padding:0 6px">Lo sconto è la distanza tra il prezzo di oggi e il prezzo d'ingresso stimato del fondo: in verde quando oggi costa meno. Prezzi e dati di base da Finnhub.</p>
+    <a class="btn light block" href="#/opportunita/nuovo" style="margin-top:6px">Aggiungi un titolo</a>
+  </section>
+</div></div>`;
+}
+function viewOppDetail(tk) {
+  const isNew = tk === 'nuovo';
+  const o = isNew ? { ticker: '', fund: 'Berkshire Hathaway' } : app.state.opp.get(tk);
+  if (!o) return `<div class="pad wrap"><p>Titolo non trovato.</p></div>`;
+  const c = isNew ? { m: {} } : oppCalc(o);
+  const m = c.m || {};
+  const head = `<header class="hero"><a class="back" href="#/opportunita">${ICON.back}Opportunità</a>
+    <h1>${isNew ? 'Nuovo titolo' : esc(o.ticker) + (c.name ? ' · ' + esc(c.name) : '')}</h1>
+    ${!isNew && c.price != null ? `<div style="display:flex;align-items:baseline;gap:10px;margin-top:8px;flex-wrap:wrap"><span class="big" style="font-size:32px">${cur(c.price, 'USD')}</span><span class="n ${clsP(c.dayPct)}" style="font-size:14px;font-weight:600">${c.dayPct != null ? arrowP(c.dayPct) + pct(c.dayPct) : ''}</span></div>` : ''}</header>`;
+  const vals = isNew ? '' : `<section class="card">
+    <div class="lbl">Rispetto al fondo</div>
+    <div class="kv"><span>Ingresso ${esc(o.fund || '')}</span><strong>${o.entry ? cur(o.entry, 'USD') : '—'} ${esc([o.quarter, o.year].filter(Boolean).join(' '))}</strong></div>
+    <div class="kv"><span>Distanza dal prezzo d'ingresso</span><strong class="${c.disc > 0 ? 'up' : c.disc < 0 ? 'down' : ''}">${c.disc == null ? '—' : c.disc > 0 ? 'sconto ' + pct(c.disc, 1, false) : 'sopra di ' + pct(-c.disc, 1, false)}</strong></div>
+    <div class="kv"><span>Investito dal fondo (stima)</span><strong>${c.fundBets ? cur(c.fundBets / 1e6, 'USD', 0) + ' mln' : '—'}</strong></div>
+    <div class="kv"><span>Quota della società</span><strong>${c.shareCo != null ? pct(c.shareCo, 2, false) : '—'}</strong></div>
+    <div class="lbl" style="margin-top:12px">Ultime 52 settimane</div>
+    ${rangeBar({ lo: m.lo52, hi: m.hi52, price: c.price, entry: o.entry, fmt: (v) => fmt(v, 2) }) || '<p class="note">Dato non ancora disponibile.</p>'}
+    <div class="legend"><span><i class="box" style="background:#121212"></i>prezzo</span><span><i class="box in"></i>ingresso del fondo</span></div>
+    <div class="cards2" style="margin-top:10px">
+      <div><div class="kv"><span>P/E</span><strong>${m.pe != null ? fmt(m.pe, 1) : '—'}</strong></div><div class="kv"><span>EPS</span><strong>${m.eps != null ? cur(m.eps, 'USD') : '—'}</strong></div></div>
+      <div><div class="kv"><span>Beta</span><strong>${m.beta != null ? fmt(m.beta, 2) : '—'}</strong></div><div class="kv"><span>Capitaliz.</span><strong>${m.mcap ? fmt(m.mcap / 1000, 1) + ' mld $' : '—'}</strong></div></div>
+    </div>
+    ${c.pos ? `<a class="btn light block" href="#/t/${encodeURIComponent(c.pos.isin)}" style="margin-top:10px">Apri la tua posizione (${fmt(c.pos.qty, 0)} azioni)</a>` : ''}
+  </section>`;
+  const v = (x, d = 2) => (x == null || x === '' ? '' : fmt(Number(x), d).replace(/\./g, ''));
+  const form = `<form class="card stack" id="f-opp" style="margin-top:10px">
+    <div class="lbl">${isNew ? 'Dati del titolo' : 'Modifica'}</div>
+    ${isNew ? `<label class="field">Ticker (es. AAPL)<input name="ticker" required autocapitalize="characters" autocomplete="off"></label>` : ''}
+    <div class="cards2">
+      <label class="field">Fondo<input class="small" name="fund" value="${esc(o.fund || '')}"></label>
+      <label class="field">Prezzo d'ingresso ($)<input class="small" name="entry" inputmode="decimal" value="${v(o.entry)}"></label>
+      <label class="field">Trimestre<select class="small" name="quarter">${['', 'Q1', 'Q2', 'Q3', 'Q4'].map((q) => `<option ${q === (o.quarter || '') ? 'selected' : ''}>${q}</option>`).join('')}</select></label>
+      <label class="field">Anno<input class="small" name="year" inputmode="numeric" value="${esc(o.year || '')}"></label>
+      <label class="field" style="grid-column:1/-1">Azioni detenute dal fondo<input class="small" name="fundShares" inputmode="numeric" value="${v(o.fundShares, 0)}"></label>
+      <label class="field">Tuo obiettivo (€)<input class="small" name="target" inputmode="decimal" value="${v(o.target, 0)}"></label>
+      <label class="field">Al prossimo crollo (€)<input class="small" name="crash" inputmode="decimal" value="${v(o.crash, 0)}"></label>
+    </div>
+    <label class="n" style="display:flex;gap:10px;align-items:center;min-height:40px;font-size:14px"><input type="checkbox" name="budget" ${o.budget ? 'checked' : ''}> Nel budget investimenti</label>
+    <button class="btn block">Salva</button>
+    ${isNew ? '' : '<button type="button" class="btn light block" id="opp-del">Togli dalla lista</button>'}
+    <div class="err" id="opp-err"></div>
+  </form>`;
+  return head + `<div class="pad wrap" style="max-width:760px">${vals}${form}</div>`;
+}
+function wireOpps(tk) {
+  const b = $('#budget');
+  if (b) b.onchange = async () => { await saveCfg({ budget: parseNum(b.value) || 0 }); app._keepScroll = true; render(); };
+  const f = $('#f-opp'); if (!f) return;
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(f);
+    const ticker = tk === 'nuovo' ? String(fd.get('ticker') || '').trim().toUpperCase().replace('-', '.') : tk;
+    if (!ticker) return;
+    if (tk === 'nuovo' && app.state.opp.has(ticker)) { $('#opp-err').textContent = 'Questo titolo è già nella lista.'; return; }
+    const cur = app.state.opp.get(ticker) || {};
+    const o = { ...cur, ticker, fund: String(fd.get('fund') || '').trim(), entry: parseNum(fd.get('entry')), quarter: String(fd.get('quarter') || ''), year: parseNum(fd.get('year')),
+      fundShares: parseNum(fd.get('fundShares')), target: parseNum(fd.get('target')), crash: parseNum(fd.get('crash')), budget: fd.get('budget') === 'on' };
+    await app.store.put('opp:' + ticker, o); app.state.opp.set(ticker, o); syncSoon();
+    toast('Salvato');
+    if (tk === 'nuovo') { location.hash = '#/opportunita/' + encodeURIComponent(ticker); M.updateQuotes([ticker]).then(() => M.updateMetrics([ticker])).then(() => { recompute(); softRender(); }).catch(() => {}); }
+    else { recompute(); app._keepScroll = true; render(); }
+  };
+  const d = $('#opp-del');
+  if (d) d.onclick = async () => { await app.store.remove('opp:' + tk); app.state.opp.delete(tk); syncSoon(); toast('Tolto dalla lista'); location.hash = '#/opportunita'; };
 }
 
 boot().catch((e) => { $('#root').innerHTML = `<div class="gate"><h1>Errore</h1><p>${esc(e.message)}</p></div>`; });
