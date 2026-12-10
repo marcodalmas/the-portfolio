@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.2.4';
+const VERSION = '1.2.5';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -37,12 +37,22 @@ const dShort = (d) => { if (!d) return '—'; const [y, m, g] = d.split('-'); re
 const thisYear = () => new Date().getFullYear();
 function toast(msg, ms = 2600) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), ms); }
 
+function undoToast(msg, undo, ms = 6000) {
+  document.querySelectorAll('.toast').forEach((x) => x.remove());
+  const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status');
+  t.innerHTML = `<span></span><button type="button">Annulla</button>`;
+  t.firstChild.textContent = msg;
+  t.querySelector('button').onclick = () => { t.remove(); undo(); };
+  document.body.appendChild(t); setTimeout(() => t.remove(), ms);
+}
+
 const ICON = {
   chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>',
   div: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg>',
   moves: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 7h13M7 7l3-3M7 7l3 3M17 17H4M17 17l-3-3M17 17l-3 3"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>',
   opp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>',
+  trash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   eye: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   eyeOff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>',
   refresh: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>',
@@ -919,13 +929,13 @@ function viewOpps(f, order) {
   const maxD = Math.min(1, Math.max(0.05, ...rows.map((x) => Math.abs(x.c.disc || 0)))); // oltre il 100% la barra resta piena
   const items = rows.map(({ o, c }) => {
     const w = c.disc == null ? 0 : Math.min(50, Math.max(0.5, Math.abs(c.disc) / maxD * 50));
-    return `<a class="opp" href="#/opportunita/${encodeURIComponent(o.ticker)}">
+    return `<div class="oppw"><a class="opp" href="#/opportunita/${encodeURIComponent(o.ticker)}">
       <div class="l1"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="tk">${esc(o.ticker)}</span><span class="nm">${esc(c.name)}</span>${o.budget ? '<span class="badge-b">budget</span>' : ''}${c.pos ? '<span class="badge-b">in portafoglio</span>' : ''}</span>
       <span class="px">${c.price != null ? cur(c.price, 'USD') : '—'} <span class="${clsP(c.dayPct)}" style="font-size:12px;font-weight:600">${c.dayPct != null ? arrowP(c.dayPct) + pct(Math.abs(c.dayPct), 1, false) : ''}</span></span></div>
       <div class="l2"><span class="hb div" aria-hidden="true"><i class="${c.disc < 0 ? 'neg' : 'pos'}" style="${c.disc < 0 ? `right:50%;width:${w}%` : `left:50%;width:${w}%`}"></i><em></em></span>
       <span class="pct ${c.disc > 0 ? 'up' : c.disc < 0 ? 'down' : ''}">${c.disc == null ? '—' : c.disc > 0 ? 'sconto ' + pct(c.disc, 1, false) : 'sopra di ' + pct(-c.disc, 1, false)}</span></div>
       <div class="l3">${esc(o.fund || 'Fondo')} ${o.entry ? `${esc([o.quarter, o.year].filter(Boolean).join(' '))} a ${cur(o.entry, 'USD')}` : ''}${c.shareCo != null ? ` · ${pct(c.shareCo, c.shareCo < 0.01 ? 2 : 1, false)} della società` : ''}${o.target || c.invested ? ` · tu: ${o.target ? 'obiettivo ' + eur(o.target, 0) : ''}${o.target && c.invested ? ', ' : ''}${c.invested ? 'investiti ' + eur(c.invested, 0) : ''}` : ''}${o.crash ? ` · al prossimo crollo ${eur(o.crash, 0)}` : ''}</div>
-    </a>`;
+    </a><button type="button" class="opp-x" data-del="${esc(o.ticker)}" aria-label="Togli ${esc(o.ticker)} dalla lista" title="Togli dalla lista">${ICON.trash}</button></div>`;
   }).join('');
   const fs = [['tutte', 'Tutte'], ['sconto', 'Sotto l\'ingresso'], ['budget', 'Nel budget'], ['miei', 'In portafoglio']];
   const os = [['sconto', 'Sconto'], ['fondo', 'Peso del fondo'], ['nome', 'Nome']];
@@ -996,6 +1006,13 @@ function viewOppDetail(tk) {
   return head + `<div class="pad wrap" style="max-width:760px">${vals}${form}</div>`;
 }
 function wireOpps(tk) {
+  // Togli un titolo direttamente dall'elenco, con la possibilità di annullare.
+  document.querySelectorAll('[data-del]').forEach((btn) => btn.onclick = async () => {
+    const t = btn.dataset.del; const o = app.state.opp.get(t); if (!o) return;
+    await app.store.remove('opp:' + t); app.state.opp.delete(t); syncSoon();
+    app._keepScroll = true; render();
+    undoToast(`${t} tolto dalla lista`, async () => { await app.store.put('opp:' + t, o); app.state.opp.set(t, o); syncSoon(); app._keepScroll = true; render(); });
+  });
   const b = $('#budget');
   if (b) b.onchange = async () => { await saveCfg({ budget: parseNum(b.value) || 0 }); app._keepScroll = true; render(); };
   const f = $('#f-opp'); if (!f) return;
