@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.3.1';
+const VERSION = '1.3.2';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -331,11 +331,35 @@ function cashNow() {
   let eurTot = 0; for (const [c, v] of Object.entries(bal)) eurTot += c === 'EUR' ? v : v / (M.fxNow(c) || 1);
   return Math.abs(eurTot) < 0.005 ? 0 : eurTot;
 }
+// Dividendi in arrivo: quelli annunciati (Alpha Vantage) e, per i titoli senza dati di mercato,
+// una stima dai dividendi che hai già ricevuto (stessa cadenza e stesso importo per azione dell'ultimo).
+function upcomingAll(horizon = 365) {
+  const out = M.upcomingDividends(app.res.positions, horizon);
+  const have = new Set(out.map((u) => u.isin));
+  const t = M.today(), end = M.addDays(t, horizon);
+  for (const p of app.res.positions) {
+    if (have.has(p.isin)) continue;
+    const got = [...app.state.mv.values()].filter((m) => m.kind === 'dividend' && m.isin === p.isin).map(divInfo).filter((x) => x.perShare).sort((a, b) => a.d.localeCompare(b.d));
+    if (!got.length) continue;
+    const gaps = []; for (let i = 1; i < got.length; i++) gaps.push((new Date(got[i].d) - new Date(got[i - 1].d)) / 86400000);
+    gaps.sort((a, b) => a - b);
+    const gap = gaps.length ? Math.round(gaps[Math.floor(gaps.length / 2)]) : 91;
+    if (gap < 20 || gap > 400) continue;
+    const last = got[got.length - 1];
+    let pay = last.d;
+    for (let i = 0; i < 12; i++) {
+      pay = M.addDays(pay, gap);
+      if (pay > end) break;
+      if (pay > t) out.push({ isin: p.isin, ticker: p.ticker || p.name, name: p.name, ex: M.addDays(pay, -14), pay, perShare: last.perShare, qty: p.qty, gross: last.perShare * p.qty, ccy: last.ccy, estimated: true, fromHistory: true });
+    }
+  }
+  return out.sort((a, b) => a.pay.localeCompare(b.pay));
+}
 function divSummary() {
   const y = thisYear(); const d = app.res.div[y];
   let exp = 0, expCcy = 'USD';
   for (const r of app.val.rows) { const d = expDivPerShare(r.ticker); if (d) { exp += r.qty * d / (r.rate || 1); expCcy = r.ccy; } }
-  const up = M.upcomingDividends(app.res.positions, 120)[0];
+  const up = upcomingAll(120)[0];
   return { d, expEur: exp, up };
 }
 
@@ -626,7 +650,7 @@ function viewDividends(y) {
     <div><div class="lbl" style="font-size:9.5px">Ritenuta USA</div><div class="v down">${eur(-d.whEur)}</div><div class="s">${cur(-d.wh, 'USD', 2, { mask: true })}</div></div>
     <div><div class="lbl" style="font-size:9.5px">Accreditati</div><div class="v up">${eur(d.netEur)}</div><div class="s">prima dell'imposta italiana</div></div></div>` : ''}</header>`;
   if (!d) return head + `<div class="pad wrap"><div class="card">Nessun dividendo ancora.</div></div>`;
-  const up = y === thisYear() ? M.upcomingDividends(app.res.positions, 365) : [];
+  const up = y === thisYear() ? upcomingAll(365) : [];
   const k = d.gross ? d.grossEur / d.gross : 1; // da dollari a euro al cambio medio dei pagamenti dell'anno
   const months = d.byMonth.map((v) => v * k);
   const expMonth = Array(12).fill(0);
@@ -660,7 +684,8 @@ function viewDividends(y) {
     <div class="card"><div class="lbl">Negli anni</div>${years.map((x) => { const dd = res.div[x]; return `<div class="kv"><span>${x}<small class="muted" style="display:block;font-size:11px">${cur(dd.gross, 'USD', 0, { mask: true })} lordi</small></span><span style="text-align:right"><strong>${eur(dd.grossEur)}</strong><small class="muted" style="display:block;font-size:11px">netti ${eur(dd.netEur - dd.tax[mode], 0)}</small></span></div>`; }).join('')}</div>
   </section>
   <section class="card" style="margin-top:10px"><div class="lbl">In arrivo</div>
-    <div class="list">${up.slice(0, 12).map((u) => `<div class="row"><div class="w"><div class="t1">${esc(u.ticker)} ${u.estimated ? '<span class="n muted" style="font-size:11px">stima</span>' : ''}</div><div class="t2">pagamento ${dIt(u.pay, true)} · stacco ${dIt(u.ex)} · ${cur(u.perShare, u.ccy, 4)}/az.</div></div><div class="amt"><span>${eur(u.gross / (M.fxLatest(u.ccy) || 1))}</span><small>${cur(u.gross, u.ccy, 2, { mask: true })} lordi</small></div></div>`).join('') || '<p class="note">I dividendi annunciati arrivano da Alpha Vantage: imposta la chiave in Altro → Impostazioni.</p>'}</div></section>
+    <div class="list">${up.slice(0, 12).map((u) => `<div class="row"><div class="w"><div class="t1">${esc(u.ticker)} ${u.estimated ? `<span class="n muted" style="font-size:11px">${u.fromHistory ? 'stima dai tuoi dividendi' : 'stima'}</span>` : ''}</div><div class="t2">pagamento ${u.fromHistory ? 'verso il ' : ''}${dIt(u.pay, true)}${u.fromHistory ? '' : ' · stacco ' + dIt(u.ex)} · ${fmt(u.qty, 0)} az. × ${cur(u.perShare, u.ccy, 4)}</div></div><div class="amt"><span>${eur(u.gross / (M.fxLatest(u.ccy) || 1))}</span><small>${cur(u.gross, u.ccy, 2, { mask: true })} lordi</small></div></div>`).join('') || '<p class="note">Nessun dividendo atteso.</p>'}</div>
+    ${up.some((u) => u.fromHistory) ? `<p class="note">${M.keys().alphavantage ? `Le date annunciate arrivano da Alpha Vantage (${M.avLeft()} richieste rimaste oggi su questo dispositivo): finché mancano, stimo dai dividendi che hai già ricevuto.` : 'Per le date annunciate serve la chiave Alpha Vantage (Altro → Impostazioni). Intanto stimo dai dividendi che hai già ricevuto.'}</p>` : ''}</section>
   </div></div></div>`;
 }
 
@@ -756,6 +781,7 @@ function viewSettings(back) {
     <p class="note" style="margin:0">Le chiavi sono gratuite. Si salvano cifrate nel tuo archivio: con la sincronizzazione attiva arrivano anche sugli altri dispositivi.</p>
     <label class="field">Chiave Finnhub (prezzi) · finnhub.io → Get free API key<input class="small" name="finnhub" value="${esc(k.finnhub)}" autocomplete="off"></label>
     <label class="field">Chiave Alpha Vantage (dividendi e fondamentali) · alphavantage.co → Get free API key<input class="small" name="alphavantage" value="${esc(k.alphavantage)}" autocomplete="off"></label>
+    <p class="note" style="margin:0">Alpha Vantage gratuito: 25 richieste al giorno per chiave, da dividere tra tutti i dispositivi. Oggi su questo dispositivo ne restano ${M.avLeft()}.</p>
     <button class="btn">Salva e aggiorna</button></form>
   <div class="card stack"><div class="lbl">Imposta sui dividendi esteri</div>
     ${[['netto', 'Sul netto frontiera (consigliato)'], ['lordo', 'Sul lordo, come il rendiconto DEGIRO'], ['credito', 'Con credito della ritenuta USA (posizione contenziosa)']].map(([v, l]) => `<label class="n" style="display:flex;gap:10px;align-items:center;min-height:40px;font-size:14px"><input type="radio" name="tm" value="${v}" ${v === mode ? 'checked' : ''}> ${l}</label>`).join('')}</div>
