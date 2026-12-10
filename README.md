@@ -22,7 +22,7 @@ Poi nell'app: Altro → Impostazioni → Sincronizzazione → Configura, con la 
 - **Finnhub** (prezzi): finnhub.io → "Get free API key".
 - **Alpha Vantage** (dividendi annunciati, P/E, EPS, beta, obiettivo analisti): alphavantage.co → "Get your free API key".
 
-Inseriscile in Altro → Impostazioni, su ogni dispositivo: restano solo lì e non vengono sincronizzate. I cambi BCE arrivano da Frankfurter e non richiedono chiavi.
+Inseriscile in Altro → Impostazioni: si salvano cifrate nel tuo archivio e, con la sincronizzazione attiva, arrivano anche sugli altri dispositivi. I cambi BCE arrivano da Frankfurter e non richiedono chiavi.
 
 ## 4. Primo avvio
 
