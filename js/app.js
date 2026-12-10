@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.2.8';
+const VERSION = '1.2.9';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -400,6 +400,16 @@ function divInfo(m) {
   const grossEur = m.amount / rate, whEur = wh / rate, tax = itTax(grossEur, whEur);
   return { d, ccy: m.ccy, gross: m.amount, wh, rate, grossEur, whEur, tax, netEur: grossEur - whEur - tax, qty: qty > 0.0001 ? qty : null, perShare: qty > 0.0001 ? m.amount / qty : null };
 }
+// Riga di una compravendita, in euro: prezzo per azione al cambio BCE, commissioni, AutoFX e plusvalenza.
+function tradeRow(t, label, sale, href) {
+  const rate = t.ccy === 'EUR' ? 1 : (M.fx(t.ccy, t.date) || t.rate || 1);
+  const pxEur = t.price / rate;
+  const tag = href ? 'a' : 'div';
+  return `<${tag} class="row div-row" ${href ? `href="${href}"` : ''}><div class="w"><div class="t1">${esc(label)}</div>
+    <div class="t2">${dShort(t.date)} · ${fmt(Math.abs(t.qty), 0)} az. × ${eur(pxEur, 2, { mask: false })}${t.ccy !== 'EUR' ? ` (${cur(t.price, t.ccy)})` : ''}</div>
+    <div class="t3">commissioni ${eur(-t.fee, 2, { mask: false })}${t.autofx ? ` · AutoFX ${eur(-t.autofx, 2, { mask: false })}` : ''}${sale ? ` · plusvalenza LIFO <span class="${cls(sale.pl)}">${eur(sale.pl, 2, { signed: true })}</span>` : ''}</div></div>
+    <div class="amt"><span>${eur(t.total, 2, { signed: true })}</span><small>${t.qty > 0 ? 'pagati' : 'incassati'}</small></div></${tag}>`;
+}
 function divRow(m, label, href) {
   const x = divInfo(m);
   const tag = href ? 'a' : 'div';
@@ -581,8 +591,7 @@ function movesForIsin(isin) {
   const rows = items.slice(0, 30).map((it) => {
     if (it.t) {
       const t = it.t; const sale = saleBy.get(t.id);
-      if (t.qty > 0) return `<div class="row"><div class="w"><div class="t1">Comprate ${fmt(t.qty, 0)} a ${cur(t.price, t.ccy)}</div><div class="t2">${dShort(t.date)} · costi ${eur(-(t.fee + t.autofx), 2, { mask: false })}</div></div><div class="amt">${eur(t.total, 2)}</div></div>`;
-      return `<div class="row"><div class="w"><div class="t1">Vendute ${fmt(-t.qty, 0)} a ${cur(t.price, t.ccy)}</div><div class="t2">${dShort(t.date)} · plusvalenza LIFO</div></div><div class="amt ${cls(sale && sale.pl)}">${sale ? eur(sale.pl, 2, { signed: true }) : ''}</div></div>`;
+      return tradeRow(t, t.qty > 0 ? 'Acquisto' : 'Vendita', sale);
     }
     return divRow(it.m, 'Dividendo');
   }).join('');
@@ -655,7 +664,7 @@ function viewMoves(f, y) {
     if (i.t) {
       const t = i.t, tk = secInfo(t.isin).ticker || t.product;
       const sale = saleBy.get(t.id);
-      html += `<a href="#/t/${encodeURIComponent(t.isin)}"><div class="w"><div class="t1">${t.qty > 0 ? 'Acquisto' : 'Vendita'} ${fmt(Math.abs(t.qty), 0)} ${esc(tk)}</div><div class="t2">${dShort(t.date)} · ${cur(t.price, t.ccy)}${sale ? ' · P/L ' + eur(sale.pl, 2, { signed: true }) : ''}</div></div><div class="amt">${eur(t.total, 2)}</div></a>`;
+      html += tradeRow(t, `${t.qty > 0 ? 'Acquisto' : 'Vendita'} ${tk}`, sale, '#/t/' + encodeURIComponent(t.isin));
     } else {
       const m = i.m, tk = m.isin ? (secInfo(m.isin).ticker || m.product) : '';
       if (i.type === 'dividend') { html += divRow(m, 'Dividendo ' + tk, m.isin ? '#/t/' + encodeURIComponent(m.isin) : null); continue; }
