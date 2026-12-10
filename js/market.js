@@ -187,16 +187,42 @@ async function av(fn, sym, extra = '') {
   if (avCount.day !== today()) avCount = { day: today(), n: 0 };
   avCount.n++; save('avcount', avCount);
   const j = await fetchJSON(`https://www.alphavantage.co/query?function=${fn}&symbol=${encodeURIComponent(avSym(sym))}${extra}&apikey=${encodeURIComponent(k)}`);
-  if (j && (j.Information || j.Note)) { // limite raggiunto: riprova domani
-    avBlockedUntil = Date.now() + 6 * 3600 * 1000; save('avblock', avBlockedUntil); return null;
+  const msg = j && (j.Information || j.Note || j['Error Message']);
+  if (msg) {
+    // Il limite di 25 richieste è per chiave, non per dispositivo: se lo esauriscono altri dispositivi, qui lo scopriamo così.
+    let kind = 'altro';
+    if (/per day|daily|25 requests/i.test(msg)) { kind = 'giornaliero'; avCount = { day: today(), n: 25 }; save('avcount', avCount); const t = new Date(); t.setUTCHours(24, 5, 0, 0); avBlockedUntil = t.getTime(); }
+    else if (/second|minute|spread out|burst/i.test(msg)) { kind = 'frequenza'; avBlockedUntil = Date.now() + 70 * 1000; }
+    else if (/premium/i.test(msg)) { kind = 'premium'; }
+    else if (/invalid api|apikey/i.test(msg)) { kind = 'chiave'; avBlockedUntil = Date.now() + 3600 * 1000; }
+    else if (j['Error Message']) { kind = 'simbolo'; }
+    save('avblock', avBlockedUntil);
+    avStatusV = { kind, msg: String(msg).slice(0, 220), fn, sym, t: Date.now() }; save('avstatus', avStatusV);
+    return kind === 'simbolo' ? j : null;
   }
+  avStatusV = { kind: 'ok', fn, sym, t: Date.now() }; save('avstatus', avStatusV);
   return j;
 }
+let avStatusV = load('avstatus', null);
+export function avStatus() { return { ...(avStatusV || {}), blockedUntil: avBlockedUntil > Date.now() ? avBlockedUntil : 0, left: avLeft() }; }
+export function avReset() { avBlockedUntil = 0; save('avblock', 0); avCount = { day: today(), n: Math.min(avCount.n || 0, 24) }; save('avcount', avCount); }
 
 const n = (x) => { const v = parseFloat(x); return Number.isFinite(v) ? v : null; };
 
 export async function updateFundamentals(symbols, onProgress) {
   let calls = 0;
+  // Prima i dividendi annunciati (i più utili), poi i dati di valutazione.
+  for (const s of symbols) {
+    if (!s) continue;
+    const d = divCal[s];
+    if (!d || Date.now() - d.fetched > 6 * 24 * 3600 * 1000) {
+      const j = await av('DIVIDENDS', s).catch(() => null); calls++;
+      if (j && Array.isArray(j.data)) {
+        divCal[s] = { fetched: Date.now(), list: j.data.slice(0, 16).map((x) => ({ ex: x.ex_dividend_date, pay: x.payment_date !== 'None' ? x.payment_date : null, decl: x.declaration_date !== 'None' ? x.declaration_date : null, amount: n(x.amount) })) };
+        save('divcal', divCal); onProgress && onProgress();
+      }
+    }
+  }
   for (const s of symbols) {
     if (!s) continue;
     const f = funda[s];
@@ -211,14 +237,6 @@ export async function updateFundamentals(symbols, onProgress) {
           high52: n(j['52WeekHigh']), low52: n(j['52WeekLow']),
         } };
         save('funda', funda); onProgress && onProgress();
-      }
-    }
-    const d = divCal[s];
-    if (!d || Date.now() - d.fetched > 6 * 24 * 3600 * 1000) {
-      const j = await av('DIVIDENDS', s).catch(() => null); calls++;
-      if (j && Array.isArray(j.data)) {
-        divCal[s] = { fetched: Date.now(), list: j.data.slice(0, 16).map((x) => ({ ex: x.ex_dividend_date, pay: x.payment_date !== 'None' ? x.payment_date : null, decl: x.declaration_date !== 'None' ? x.declaration_date : null, amount: n(x.amount) })) };
-        save('divcal', divCal); onProgress && onProgress();
       }
     }
   }

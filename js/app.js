@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.3.2';
+const VERSION = '1.3.3';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -284,6 +284,7 @@ function lastImportText() {
 function wire() {
   const e = $('#eye'); if (e) e.onclick = () => { app.hide = !app.hide; localStorage.setItem('tp.hide', app.hide ? '1' : '0'); render(); };
   const r = $('#status'); if (r) r.onclick = () => refreshAll(true);
+  document.querySelectorAll('[data-avretry]').forEach((b) => b.onclick = () => { M.avReset(); b.textContent = 'Riprovo…'; bgRunning = false; backgroundUpdates(app.res.positions.map((p) => p.ticker).filter(Boolean)); setTimeout(() => softRender(), 20000); });
   document.querySelectorAll('[data-period]').forEach((b) => b.onclick = () => { app.period = b.dataset.period; app._keepScroll = true; render(); });
   wireCharts();
   renderStatus();
@@ -354,6 +355,19 @@ function upcomingAll(horizon = 365) {
     }
   }
   return out.sort((a, b) => a.pay.localeCompare(b.pay));
+}
+// Stato di Alpha Vantage spiegato in italiano, con il pulsante per riprovare.
+function avStatusHtml() {
+  if (!M.keys().alphavantage) return 'Per le date annunciate serve la chiave Alpha Vantage (Altro → Impostazioni).';
+  const st = M.avStatus();
+  const why = {
+    giornaliero: 'Alpha Vantage dice che per oggi la chiave ha finito le 25 richieste gratuite. Il limite vale per la chiave, quindi conta anche quello che hanno usato gli altri dispositivi. Riprende domani da solo.',
+    frequenza: 'Alpha Vantage chiede di rallentare: riprovo tra un minuto.',
+    premium: 'Alpha Vantage dice che questi dati sono riservati agli abbonati.',
+    chiave: 'Alpha Vantage non riconosce la chiave: controllala in Altro → Impostazioni.',
+  }[st.kind];
+  return `${why || `Richieste ad Alpha Vantage rimaste oggi su questo dispositivo: ${st.left}.`}${st.msg ? `<br><span style="font-size:11px">Risposta: «${esc(st.msg)}»</span>` : ''}
+    <br><button type="button" class="n" data-avretry style="background:none;border:0;color:var(--blue);text-decoration:underline;font-size:12.5px;min-height:36px;padding:0;cursor:pointer">Riprova adesso</button>`;
 }
 function divSummary() {
   const y = thisYear(); const d = app.res.div[y];
@@ -685,7 +699,7 @@ function viewDividends(y) {
   </section>
   <section class="card" style="margin-top:10px"><div class="lbl">In arrivo</div>
     <div class="list">${up.slice(0, 12).map((u) => `<div class="row"><div class="w"><div class="t1">${esc(u.ticker)} ${u.estimated ? `<span class="n muted" style="font-size:11px">${u.fromHistory ? 'stima dai tuoi dividendi' : 'stima'}</span>` : ''}</div><div class="t2">pagamento ${u.fromHistory ? 'verso il ' : ''}${dIt(u.pay, true)}${u.fromHistory ? '' : ' · stacco ' + dIt(u.ex)} · ${fmt(u.qty, 0)} az. × ${cur(u.perShare, u.ccy, 4)}</div></div><div class="amt"><span>${eur(u.gross / (M.fxLatest(u.ccy) || 1))}</span><small>${cur(u.gross, u.ccy, 2, { mask: true })} lordi</small></div></div>`).join('') || '<p class="note">Nessun dividendo atteso.</p>'}</div>
-    ${up.some((u) => u.fromHistory) ? `<p class="note">${M.keys().alphavantage ? `Le date annunciate arrivano da Alpha Vantage (${M.avLeft()} richieste rimaste oggi su questo dispositivo): finché mancano, stimo dai dividendi che hai già ricevuto.` : 'Per le date annunciate serve la chiave Alpha Vantage (Altro → Impostazioni). Intanto stimo dai dividendi che hai già ricevuto.'}</p>` : ''}</section>
+    ${up.some((u) => u.fromHistory) ? `<p class="note">Le stime vengono dai dividendi che hai già ricevuto; le date annunciate arrivano da Alpha Vantage. ${avStatusHtml()}</p>` : ''}</section>
   </div></div></div>`;
 }
 
@@ -781,7 +795,7 @@ function viewSettings(back) {
     <p class="note" style="margin:0">Le chiavi sono gratuite. Si salvano cifrate nel tuo archivio: con la sincronizzazione attiva arrivano anche sugli altri dispositivi.</p>
     <label class="field">Chiave Finnhub (prezzi) · finnhub.io → Get free API key<input class="small" name="finnhub" value="${esc(k.finnhub)}" autocomplete="off"></label>
     <label class="field">Chiave Alpha Vantage (dividendi e fondamentali) · alphavantage.co → Get free API key<input class="small" name="alphavantage" value="${esc(k.alphavantage)}" autocomplete="off"></label>
-    <p class="note" style="margin:0">Alpha Vantage gratuito: 25 richieste al giorno per chiave, da dividere tra tutti i dispositivi. Oggi su questo dispositivo ne restano ${M.avLeft()}.</p>
+    <p class="note" style="margin:0">Alpha Vantage gratuito: 25 richieste al giorno per chiave, da dividere tra tutti i dispositivi. ${avStatusHtml()}</p>
     <button class="btn">Salva e aggiorna</button></form>
   <div class="card stack"><div class="lbl">Imposta sui dividendi esteri</div>
     ${[['netto', 'Sul netto frontiera (consigliato)'], ['lordo', 'Sul lordo, come il rendiconto DEGIRO'], ['credito', 'Con credito della ritenuta USA (posizione contenziosa)']].map(([v, l]) => `<label class="n" style="display:flex;gap:10px;align-items:center;min-height:40px;font-size:14px"><input type="radio" name="tm" value="${v}" ${v === mode ? 'checked' : ''}> ${l}</label>`).join('')}</div>
