@@ -6,6 +6,7 @@ import { compute, valuate, simulateSale, TAX } from './engine.js';
 import * as M from './market.js';
 import { KNOWN } from './known.js';
 
+const VERSION = '1.1.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -582,7 +583,9 @@ function viewMore(sub) {
   <div class="card list" style="padding:0 14px">
     <div class="row"><div class="w"><div class="t1">Backup cifrato</div><div class="t2">File da salvare su iCloud Drive</div></div><button class="btn light" id="bk">Salva</button></div>
     <div class="row"><div class="w"><div class="t1">Blocca l'app</div><div class="t2">Serve la password per riaprirla</div></div><button class="btn light" id="lock">Blocca</button></div>
-  </div></div>`;
+  </div>
+  <p class="note" style="text-align:center;margin-top:18px">The Portfolio ${VERSION} · i tuoi dati, il tuo codice<br>
+  <button type="button" id="upd" class="n" style="background:none;border:0;color:var(--blue);font-size:13px;text-decoration:underline;min-height:40px;cursor:pointer">Cerca aggiornamenti</button></p></div>`;
 }
 
 function viewCosts(back) {
@@ -673,6 +676,16 @@ function wireMore(sub) {
       const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `the-portfolio-backup-${M.today()}.json`; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    };
+    // Scarica subito l'ultima versione dell'app (i dati non vengono toccati).
+    $('#upd').onclick = async () => {
+      $('#upd').textContent = 'Aggiorno…';
+      try {
+        const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
+        if (reg) await reg.update();
+        if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+      } catch {}
+      location.reload();
     };
     $('#lock').onclick = () => { app.store.lock(); app.state = null; renderLock(); };
   }
