@@ -165,14 +165,16 @@ export function compute(data, opts = {}) {
 }
 
 // Valori di mercato: quote[isin] = { price, prevClose } in valuta; fxNow(ccy) → unità per 1 euro oggi.
-export function valuate(res, quotes, fxNow) {
+export function valuate(res, quotes, fxNow, fxPrev) {
   let value = 0, day = 0, cost = 0;
   const rows = res.positions.map((p) => {
     const q = quotes[p.isin] || {};
     const rate = p.ccy === 'EUR' ? 1 : (fxNow(p.ccy) || 1);
     const price = q.price ?? null;
     const mv = price != null ? p.qty * price / rate : null;
-    const dayEur = price != null && q.prevClose ? p.qty * (price - q.prevClose) / rate : 0;
+    // Variazione del giorno in euro: prezzo e cambio di adesso contro prezzo e cambio della chiusura precedente.
+    const ratePrev = p.ccy === 'EUR' ? 1 : ((fxPrev && fxPrev(p.ccy)) || rate);
+    const dayEur = price != null && q.prevClose ? p.qty * price / rate - p.qty * q.prevClose / ratePrev : 0;
     const pl = mv != null ? mv - p.costEur : null;
     value += mv ?? p.costEur; cost += p.costEur; day += dayEur;
     return { ...p, quote: q, price, rate, mv, dayEur, dayPct: q.prevClose ? (price / q.prevClose - 1) : null, pl, plPct: pl != null ? pl / p.costEur : null,

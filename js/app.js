@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -157,7 +157,8 @@ function recompute() {
   for (const p of app.res.positions) { const i = secInfo(p.isin); p.ticker = i.ticker || null; if (i.name) p.short = i.name; }
   const quotes = {}; const q = M.getQuotes();
   for (const p of app.res.positions) if (p.ticker && q[p.ticker]) quotes[p.isin] = q[p.ticker];
-  app.val = valuate(app.res, quotes, (c) => M.fxLatest(c) || 1);
+  app.val = valuate(app.res, quotes, (c) => M.fxNow(c) || 1, (c) => M.fxPrev(c));
+  app.cash = cashNow();
   app.histCache = null;
 }
 
@@ -178,6 +179,7 @@ async function refreshAll(manual) {
     }
     recompute(); render();
     const syms = app.res.positions.map((p) => p.ticker).filter(Boolean);
+    await M.updateLiveFx(['USD']).catch(() => {});
     const r = await M.updateQuotes(syms);
     if (!r.ok && manual) toast('Per i prezzi aggiornati serve la chiave Finnhub (Altro → Impostazioni).', 4000);
     app.lastUpdate = Date.now();
@@ -222,7 +224,7 @@ function history() {
   const q = M.getQuotes();
   app.histCache = buildHistory({
     trades: [...app.state.tx.values()], cash: [...app.state.mv.values()],
-    symOf: (isin) => secInfo(isin).ticker || null, series: (t) => M.getSeries(t), fx: (c, d) => M.fx(c, d) || M.fxLatest(c),
+    symOf: (isin) => secInfo(isin).ticker || null, series: (t) => M.getSeries(t), fx: (c, d) => (d >= M.today() ? M.fxNow(c) : M.fx(c, d) || M.fxLatest(c)),
     nowQuote: (isin) => { const t = secInfo(isin).ticker; return t && q[t] ? q[t].price : null; }, today: M.today(),
   });
   return app.histCache;
@@ -268,8 +270,8 @@ function shell(active, content) {
 function eyeBtn() { return `<button type="button" class="iconbtn" id="eye" aria-pressed="${app.hide}" aria-label="${app.hide ? 'Mostra gli importi' : 'Nascondi gli importi'}">${app.hide ? ICON.eyeOff : ICON.eye}</button>`; }
 function statusText() {
   const t = app.lastUpdate ? new Date(app.lastUpdate).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '—';
-  const fx = M.fxLatest('USD');
-  return `${t}${fx ? ' · €/$ ' + fmt(fx, 4) : ''}`;
+  const fx = M.fxNow('USD');
+  return `${t}${fx ? ' · €/$ ' + fmt(fx, 4) + (M.fxIsLive('USD') ? '' : ' BCE') : ''}`;
 }
 function renderStatus(txt) {
   const el = $('#status'); if (el) el.firstChild.textContent = (txt || statusText()) + ' ';
@@ -322,6 +324,13 @@ function expDivPerShare(ticker) {
   for (const m of app.state.mv.values()) if (m.kind === 'dividend' && m.isin === pos.isin && (m.valueDate || m.date) > from) { const x = divInfo(m); if (x.perShare) { ps += x.perShare; n++; } }
   return n ? ps : null;
 }
+// Liquidità sul conto, come DEGIRO: saldo per valuta dall'estratto conto, esclusi i trasferimenti interni verso flatex.
+function cashNow() {
+  const bal = {};
+  for (const m of app.state.mv.values()) { if (m.kind === 'sweep' || !m.ccy || !m.amount) continue; bal[m.ccy] = (bal[m.ccy] || 0) + m.amount; }
+  let eurTot = 0; for (const [c, v] of Object.entries(bal)) eurTot += c === 'EUR' ? v : v / (M.fxNow(c) || 1);
+  return Math.abs(eurTot) < 0.005 ? 0 : eurTot;
+}
 function divSummary() {
   const y = thisYear(); const d = app.res.div[y];
   let exp = 0, expCcy = 'USD';
@@ -353,10 +362,11 @@ function viewPortfolio() {
     <div class="lbl" style="margin-top:8px">Valore del portafoglio</div>
     <div class="big">${eur(v.value)}</div>
     <div class="n ${cls(v.day)}" style="font-size:14px;font-weight:600;margin-top:2px">${arrow(v.day)}${app.hide ? '' : eur(v.day, 2, { signed: true }) + ' '}(${pct(v.dayPct)}) oggi</div>
+    <div class="n" style="font-size:12.5px;color:#b8b8b8;margin-top:6px">Liquidità ${eur(app.cash)} · Totale conto <strong style="color:#fff">${eur(v.value + app.cash)}</strong></div>
     <div class="stats">
       <div><div class="lbl" style="font-size:9.5px">Latente</div><div class="v ${cls(v.pl)}">${eur(v.pl, 2, { signed: true })}</div><div class="s">${pct(v.plPct, 1)}</div></div>
       <div><div class="lbl" style="font-size:9.5px">Realizzato ${y}</div><div class="v ${cls(fy.result)}">${eur(fy.result, 2, { signed: true })}</div><div class="s">LIFO, commissioni incl.</div></div>
-      <div><div class="lbl" style="font-size:9.5px">Costo LIFO</div><div class="v">${eur(v.cost)}</div><div class="s">versati ${app.hide ? '•••' : fmt(res.deposits.reduce((a, d) => a + d.amount, 0), 0)}</div></div>
+      ${(() => { const dep = res.deposits.reduce((a, d) => a + d.amount, 0); const tot = v.value + app.cash - dep; return `<div><div class="lbl" style="font-size:9.5px">P/L totale</div><div class="v ${cls(tot)}">${eur(tot, 2, { signed: true })}</div><div class="s">conto meno versati ${app.hide ? '•••' : fmt(dep, 0)}</div></div>`; })()}
     </div></header>
   <div class="pad wrap">${trendBlock()}<div class="cols"><section>
     <div class="sechead"><h2 class="sec">Posizioni</h2><span class="n muted" style="font-size:12px">${v.rows.length} titoli</span></div>

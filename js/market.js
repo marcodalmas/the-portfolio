@@ -57,6 +57,36 @@ export function fxLatest(ccy) {
   return ds.length ? t[ds[ds.length - 1]] : null;
 }
 
+// Cambio in tempo reale (come fa DEGIRO durante la giornata), se Finnhub lo fornisce; altrimenti il cambio BCE.
+let liveFx = load('livefx', {}); // ccy → { rate, prev, t }
+export function fxNow(ccy) {
+  if (!ccy || ccy === 'EUR') return 1;
+  const l = liveFx[ccy];
+  if (l && l.rate && Date.now() - l.t < 36 * 3600 * 1000) return l.rate;
+  return fxLatest(ccy);
+}
+// Cambio della chiusura precedente, per la variazione del giorno in euro.
+export function fxPrev(ccy) {
+  if (!ccy || ccy === 'EUR') return 1;
+  const l = liveFx[ccy];
+  if (l && l.prev && Date.now() - l.t < 36 * 3600 * 1000) return l.prev;
+  const t = fxCache[ccy] || {}; const ds = Object.keys(t).sort();
+  const todayIso = today();
+  const prev = ds.filter((d) => d < todayIso);
+  return prev.length ? t[prev[prev.length - 1]] : fxLatest(ccy);
+}
+export function fxIsLive(ccy = 'USD') { const l = liveFx[ccy]; return !!(l && l.rate && Date.now() - l.t < 3600 * 1000); }
+export async function updateLiveFx(ccys = ['USD']) {
+  for (const c of ccys) {
+    if (c === 'EUR') continue;
+    const j = await fh(`quote?symbol=${encodeURIComponent('OANDA:EUR_' + c)}`).catch(() => null);
+    if (j && j.c > 0) { liveFx[c] = { rate: j.c, prev: j.pc > 0 ? j.pc : null, t: Date.now() }; continue; }
+    const r = await fh(`forex/rates?base=EUR`).catch(() => null);
+    if (r && r.quote && r.quote[c] > 0) liveFx[c] = { rate: r.quote[c], prev: (liveFx[c] && liveFx[c].prev) || null, t: Date.now() };
+  }
+  save('livefx', liveFx);
+}
+
 // ---------- Finnhub: richieste in fila, al massimo ~55 al minuto ----------
 let fhLast = 0;
 async function fh(path) {

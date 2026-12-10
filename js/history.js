@@ -22,12 +22,12 @@ export function buildHistory({ trades, cash, symOf, series, fx, nowQuote, today 
   const tr = trades.slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   if (!tr.length) return { points: [], incomplete: false };
   today = today || iso(Date.now());
-  const flows = []; // movimenti di liquidità in euro: [data, importo, isDeposit]
-  for (const t of tr) flows.push([t.date, t.total || 0, false]);
+  // Liquidità: saldo per valuta dall'estratto conto (tutti i movimenti tranne i trasferimenti interni verso flatex),
+  // come fa DEGIRO. I versamenti si contano a parte per il capitale versato.
+  const flows = []; // [data, valuta, importo, isDeposit]
   for (const m of cash) {
-    const d = m.valueDate || m.date;
-    if (m.kind === 'deposit' || m.kind === 'withdrawal') flows.push([d, m.amount / (fx(m.ccy, d) || 1), true]);
-    else if (['dividend', 'withholding', 'connection', 'promo', 'interest'].includes(m.kind)) flows.push([d, m.amount / (fx(m.ccy, d) || 1), false]);
+    if (m.kind === 'sweep' || !m.ccy || !m.amount) continue;
+    flows.push([m.date, m.ccy, m.amount, m.kind === 'deposit' || m.kind === 'withdrawal']);
   }
   flows.sort((a, b) => a[0].localeCompare(b[0]));
 
@@ -41,7 +41,8 @@ export function buildHistory({ trades, cash, symOf, series, fx, nowQuote, today 
 
   const lastTradePrice = {};
   const qty = {}, ccyOf = {};
-  let ti = 0, fi = 0, cashEur = 0, deposits = 0, incomplete = false;
+  let ti = 0, fi = 0, deposits = 0, incomplete = false;
+  const bal = {};
   const points = [];
   for (const day of dates) {
     while (ti < tr.length && tr[ti].date <= day) {
@@ -49,7 +50,8 @@ export function buildHistory({ trades, cash, symOf, series, fx, nowQuote, today 
       qty[t.isin] = (qty[t.isin] || 0) + t.qty; ccyOf[t.isin] = t.ccy;
       if (t.price) lastTradePrice[t.isin] = t.price;
     }
-    while (fi < flows.length && flows[fi][0] <= day) { const f = flows[fi++]; cashEur += f[1]; if (f[2]) deposits += f[1]; }
+    while (fi < flows.length && flows[fi][0] <= day) { const f = flows[fi++]; bal[f[1]] = (bal[f[1]] || 0) + f[2]; if (f[3]) deposits += f[2] / (f[1] === 'EUR' ? 1 : fx(f[1], f[0]) || 1); }
+    let cashEur = 0; for (const [c, v] of Object.entries(bal)) cashEur += c === 'EUR' ? v : v / (fx(c, day) || 1);
     let stocks = 0; const missing = [];
     for (const [isin, q] of Object.entries(qty)) {
       if (Math.abs(q) < 1e-6) continue;
