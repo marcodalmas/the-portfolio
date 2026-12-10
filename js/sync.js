@@ -4,6 +4,8 @@
 const LS = 'tp.sync';
 const LEDGER_LS = 'bp.sync';
 const TABLE = 'portfolio_records';
+// Valori tra virgolette nei filtri «or» di PostgREST (orari e id contengono . e :).
+const q = (v) => encodeURIComponent(`"${String(v).replace(/"/g, '')}"`);
 
 export function loadSyncConfig() {
   try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch { return {}; }
@@ -65,7 +67,7 @@ export class Sync {
     this._setSession(j);
   }
 
-  signOut() { delete this.cfg.session; delete this.cfg.lastTs; this.save(); }
+  signOut() { delete this.cfg.session; delete this.cfg.lastTs; delete this.cfg.lastId; this.save(); }
 
   async _token() {
     const s = this.cfg.session;
@@ -121,15 +123,21 @@ export class Sync {
     else if (rmeta.salt !== meta.salt) throw new Error('Il database contiene un archivio diverso da quello di questo dispositivo.');
 
     let pulled = 0, pushed = 0;
-    let lastTs = this.cfg.lastTs || '1970-01-01T00:00:00Z';
+    // Versione 2: i record caricati insieme hanno lo stesso orario sul server, quindi si scorre per (orario, id).
+    // Chi aveva sincronizzato con la versione 1 poteva aver perso dei record: si riparte da capo una volta.
+    if (this.cfg.syncV !== 2) { delete this.cfg.lastTs; delete this.cfg.lastId; this.cfg.syncV = 2; }
+    let lastTs = this.cfg.lastTs || '1970-01-01T00:00:00Z', lastId = this.cfg.lastId || '';
     for (;;) {
-      const rows = await this._rest(`${TABLE}?select=id,updated,deleted,iv,ct,server_ts&id=neq.__meta&server_ts=gt.${encodeURIComponent(lastTs)}&order=server_ts.asc&limit=500`);
+      const after = lastId
+        ? `or=(server_ts.gt.${q(lastTs)},and(server_ts.eq.${q(lastTs)},id.gt.${q(lastId)}))`
+        : `server_ts=gt.${encodeURIComponent(lastTs)}`;
+      const rows = await this._rest(`${TABLE}?select=id,updated,deleted,iv,ct,server_ts&id=neq.__meta&${after}&order=server_ts.asc,id.asc&limit=500`);
       if (!rows || !rows.length) break;
       const updates = [];
       for (const r of rows) {
         const cur = await store.rawGet(r.id);
         if (!cur || r.updated > cur.updated) updates.push({ id: r.id, updated: Number(r.updated), deleted: r.deleted, iv: r.iv, ct: r.ct, dirty: 0 });
-        lastTs = r.server_ts;
+        lastTs = r.server_ts; lastId = r.id;
       }
       if (updates.length) { await store.rawPutMany(updates); pulled += updates.length; }
       if (rows.length < 500) break;
@@ -151,7 +159,7 @@ export class Sync {
       await store.rawPutMany(still);
       pushed += batch.length;
     }
-    this.cfg.lastTs = lastTs;
+    this.cfg.lastTs = lastTs; this.cfg.lastId = lastId;
     this.cfg.lastSync = Date.now();
     this.save();
     return { pulled, pushed };
