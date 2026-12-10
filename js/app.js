@@ -5,10 +5,10 @@ import { parseTransactions, parseAccount, parseCSV, detectKind } from './degiro.
 import { compute, valuate, simulateSale, TAX } from './engine.js';
 import * as M from './market.js';
 import { KNOWN } from './known.js';
-import { buildHistory, periodReturn } from './history.js';
+import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -998,6 +998,14 @@ function trendBlock() {
   let i0 = pts.findIndex((p) => p.d >= from); if (i0 < 0) i0 = 0; if (i0 > 0) i0--; // parto dall'ultimo punto prima dell'inizio
   const sel = pts.slice(i0);
   const ret = periodReturn(pts, sel[0].d, sel[sel.length - 1].d);
+  // Tasso annuo composto: IRR (sui tuoi versamenti, con le loro date) e TWR (solo l'andamento degli investimenti).
+  const a0 = sel[0], b0 = sel[sel.length - 1];
+  const deps = [...app.state.mv.values()].filter((m) => m.kind === 'deposit' || m.kind === 'withdrawal').map((m) => ({ d: m.date, v: -m.amount / (m.ccy === 'EUR' ? 1 : M.fx(m.ccy, m.date) || 1) }));
+  const fl = key === 'Tutto' ? deps.filter((f) => f.d <= b0.d) : [{ d: a0.d, v: -a0.total }, ...deps.filter((f) => f.d > a0.d && f.d <= b0.d)];
+  fl.push({ d: b0.d, v: b0.total });
+  const irr = xirr(fl);
+  const tw = twr(pts, a0.d, b0.d);
+  const spanDays = (new Date(b0.d) - new Date(key === 'Tutto' && deps.length ? deps.map((f) => f.d).sort()[0] : a0.d)) / 86400000;
   const all = [...new Set([...app.res.positions.map((p) => p.ticker), ...pastTickers()].filter(Boolean))];
   const st = M.historyStatus(all);
   const missing = st.total - st.have;
@@ -1015,7 +1023,11 @@ function trendBlock() {
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
       <div><div class="lbl">Andamento</div>
       ${ret ? `<div class="n ${cls(ret.gain)}" style="font-size:20px;font-weight:700;margin-top:4px">${eur(ret.gain, 0, { signed: true })} <span style="font-size:15px">(${pct(ret.pct, 1)})</span></div>
-      <div class="n muted" style="font-size:12px">rendimento ${key === 'Tutto' ? 'dall\'inizio' : 'nel periodo'}, al netto dei versamenti${ret.flows ? ' (' + eur(ret.flows, 0) + ' versati)' : ''}</div>` : ''}</div>
+      <div class="n muted" style="font-size:12px">rendimento ${key === 'Tutto' ? 'dall\'inizio' : 'nel periodo'}, al netto dei versamenti${ret.flows ? ' (' + eur(ret.flows, 0) + ' versati)' : ''}</div>` : ''}
+      ${irr != null ? `<div class="n" style="font-size:13px;margin-top:8px">Rendimento medio annuo composto: <strong class="${cls(irr)}">${pct(irr, 1)}</strong> <span class="muted">sui tuoi versamenti (IRR)</span>${tw && tw.annual != null ? ` · <strong class="${cls(tw.annual)}">${pct(tw.annual, 1)}</strong> <span class="muted">degli investimenti (TWR${missing > 0 ? ', provvisorio finché lo storico prezzi non è completo' : ''})</span>` : ''}</div>
+      ${spanDays < 365 ? '<div class="n muted" style="font-size:11.5px">Periodo inferiore a un anno: il tasso annuo proietta su 12 mesi l\'andamento del periodo, quindi va letto con cautela.</div>' : ''}
+      <details class="n muted" style="font-size:11.5px;margin-top:4px"><summary style="cursor:pointer;color:var(--blue);min-height:30px;display:flex;align-items:center">Cosa vogliono dire</summary>
+      <p style="margin:4px 0 0;line-height:1.45"><strong>IRR</strong>: il tasso annuo composto che hanno reso i tuoi soldi, tenendo conto di quanto e quando li hai versati. È come un deposito che rende ogni anno quella percentuale. <strong>TWR</strong>: il rendimento annuo delle tue scelte di investimento, senza l'effetto dei versamenti; è quello che si usa per confrontarsi con un indice o un fondo.${key === 'Tutto' ? '' : ' Per il periodo scelto parto dal valore del conto all\'inizio del periodo.'}</p></details>` : ''}</div>
       <div class="chips" role="group" aria-label="Periodo">${PERIODS.map(([k]) => `<button type="button" class="chip ${k === key ? 'on' : ''}" data-period="${k}" aria-pressed="${k === key}">${k}</button>`).join('')}</div>
     </div>
     ${chart}

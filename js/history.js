@@ -83,3 +83,34 @@ export function periodReturn(points, from, to) {
   const base = a.total + weighted;
   return { gain, pct: base > 0 ? gain / base : null, flows, start: a, end: b };
 }
+
+// Tasso annuo composto con i versamenti (IRR, come XIRR di Excel).
+// flows: [{ d: 'YYYY-MM-DD', v }] con i versamenti negativi (soldi che escono da te) e il valore finale positivo.
+export function xirr(flows) {
+  const fs = flows.filter((f) => f.v).sort((a, b) => a.d.localeCompare(b.d));
+  if (fs.length < 2 || !fs.some((f) => f.v > 0) || !fs.some((f) => f.v < 0)) return null;
+  const t0 = new Date(fs[0].d).getTime();
+  const yrs = fs.map((f) => (new Date(f.d).getTime() - t0) / (365 * DAY));
+  const npv = (r) => fs.reduce((a, f, i) => a + f.v / Math.pow(1 + r, yrs[i]), 0);
+  let lo = -0.99, hi = 10; // ricerca per bisezione: robusta anche con pochi flussi
+  if (npv(lo) * npv(hi) > 0) return null;
+  for (let i = 0; i < 200; i++) { const mid = (lo + hi) / 2; if (npv(lo) * npv(mid) <= 0) hi = mid; else lo = mid; }
+  return (lo + hi) / 2;
+}
+
+// Rendimento ponderato per il tempo (TWR): elimina l'effetto di quando e quanto hai versato.
+// Concatena i rendimenti settimana per settimana (Modified Dietz in ogni settimana).
+export function twr(points, from, to) {
+  const ps = points.filter((p) => p.d >= from && p.d <= to);
+  if (ps.length < 2) return null;
+  let g = 1;
+  for (let i = 1; i < ps.length; i++) {
+    const a = ps[i - 1], b = ps[i];
+    const c = b.deposits - a.deposits;
+    const base = a.total + c / 2;
+    if (base <= 0) continue;
+    g *= 1 + (b.total - a.total - c) / base;
+  }
+  const days = (new Date(ps[ps.length - 1].d) - new Date(ps[0].d)) / DAY;
+  return { total: g - 1, days, annual: days > 0 ? Math.pow(g, 365 / days) - 1 : null };
+}
