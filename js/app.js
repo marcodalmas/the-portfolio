@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.5.2';
+const VERSION = '1.6.1';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -53,6 +53,8 @@ const ICON = {
   more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>',
   opp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>',
   trash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  info: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
+  expand: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>',
   eye: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   eyeOff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>',
   refresh: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>',
@@ -237,7 +239,7 @@ function cw(frac = 1) {
   const main = Math.min(1120, vw - 240 - 72);
   return (frac < 1 ? (main - 18) * frac : main) - 30;
 }
-const kfmt = (v) => (app.hide ? '' : Math.abs(v) >= 1000 ? fmt(v / 1000, Math.abs(v) < 10000 ? 1 : 0) + 'k' : fmt(v, 0));
+const kfmt = (v) => (app.hide ? '' : Math.abs(v) >= 1000 ? fmt(v / 1000, Math.abs(v) < 10000 && v % 1000 ? 1 : 0) + 'k' : fmt(v, 0));
 const parseNum = (x) => { const v = parseFloat(String(x ?? '').trim().replace(/\./g, '').replace(',', '.').replace('−', '-')); return Number.isFinite(v) ? v : null; };
 
 async function saveSec(isin, patch) {
@@ -286,7 +288,9 @@ function wire() {
   const e = $('#eye'); if (e) e.onclick = () => { app.hide = !app.hide; localStorage.setItem('tp.hide', app.hide ? '1' : '0'); render(); };
   const r = $('#status'); if (r) r.onclick = () => refreshAll(true);
   document.querySelectorAll('[data-avretry]').forEach((b) => b.onclick = () => { M.avReset(); b.textContent = 'Riprovo…'; bgRunning = false; backgroundUpdates(app.res.positions.map((p) => p.ticker).filter(Boolean)); setTimeout(() => softRender(), 20000); });
-  document.querySelectorAll('[data-period]').forEach((b) => b.onclick = () => { app.period = b.dataset.period; app._keepScroll = true; render(); });
+  document.querySelectorAll('#root [data-period]').forEach((b) => b.onclick = () => { app.period = b.dataset.period; app._keepScroll = true; render(); });
+  document.querySelectorAll('#root [data-expand]').forEach((b) => b.onclick = () => openFull(b.dataset.expand, b.dataset.arg));
+  document.querySelectorAll('#root [data-info]').forEach((b) => b.onclick = () => openSheet((INFO[b.dataset.info] || (() => ''))()));
   wireCharts();
   renderStatus();
 }
@@ -405,8 +409,8 @@ function viewPortfolio() {
     <div class="n" style="font-size:12.5px;color:#b8b8b8;margin-top:6px">Liquidità ${eur(app.cash)} · Totale conto <strong style="color:#fff">${eur(v.value + app.cash)}</strong></div>
     <div class="stats">
       <div><div class="lbl" style="font-size:9.5px">Latente</div><div class="v ${cls(v.pl)}">${eur(v.pl, 2, { signed: true })}</div><div class="s">${pct(v.plPct, 1)}</div></div>
-      <div><div class="lbl" style="font-size:9.5px">Realizzato ${y}</div><div class="v ${cls(fy.result)}">${eur(fy.result, 2, { signed: true })}</div><div class="s">LIFO, commissioni incl.</div></div>
-      ${(() => { const dep = res.deposits.reduce((a, d) => a + d.amount, 0); const tot = v.value + app.cash - dep; return `<div><div class="lbl" style="font-size:9.5px">P/L totale</div><div class="v ${cls(tot)}">${eur(tot, 2, { signed: true })}</div><div class="s">conto meno versati ${app.hide ? '•••' : fmt(dep, 0)}</div></div>`; })()}
+      <div><div class="lbl" style="font-size:9.5px">Realizzato ${y}</div><div class="v ${cls(fy.result)}">${eur(fy.result, 2, { signed: true })}</div><div class="s">LIFO</div></div>
+      ${(() => { const dep = res.deposits.reduce((a, d) => a + d.amount, 0); const tot = v.value + app.cash - dep; return `<div><div class="lbl" style="font-size:9.5px">P/L totale</div><div class="v ${cls(tot)}">${eur(tot, 2, { signed: true })}</div><div class="s">su ${app.hide ? '•••' : fmt(dep, 0)} versati</div></div>`; })()}
     </div></header>
   <div class="pad wrap">${trendBlock()}<div class="cols"><section>
     <div class="sechead"><h2 class="sec">Posizioni</h2><span class="n muted" style="font-size:12px">${v.rows.length} titoli</span></div>
@@ -483,22 +487,34 @@ function divInfo(m) {
   return { d, ccy: m.ccy, gross: m.amount, wh, rate, grossEur, whEur, tax, credited, fxCost, netEur, qty: qty > 0.0001 ? qty : null, perShare: qty > 0.0001 ? m.amount / qty : null };
 }
 // Riga di una compravendita, in euro: prezzo per azione al cambio BCE, commissioni, AutoFX e plusvalenza.
+// Righe di movimento: in vista solo l'essenziale; il dettaglio si apre toccando la riga.
 function tradeRow(t, label, sale, href) {
   const rate = t.ccy === 'EUR' ? 1 : (M.fx(t.ccy, t.date) || t.rate || 1);
   const pxEur = t.price / rate;
-  const tag = href ? 'a' : 'div';
-  return `<${tag} class="row div-row" ${href ? `href="${href}"` : ''}><div class="w"><div class="t1">${esc(label)}</div>
-    <div class="t2">${dShort(t.date)} · ${fmt(Math.abs(t.qty), 0)} az. × ${eur(pxEur, 2, { mask: false })}${t.ccy !== 'EUR' ? ` (${cur(t.price, t.ccy)})` : ''}</div>
-    <div class="t3">commissioni ${eur(-t.fee, 2, { mask: false })}${t.autofx ? ` · AutoFX ${eur(-t.autofx, 2, { mask: false })}` : ''}${sale ? ` · plusvalenza LIFO <span class="${cls(sale.pl)}">${eur(sale.pl, 2, { signed: true })}</span>` : ''}</div></div>
-    <div class="amt"><span>${eur(t.total, 2, { signed: true })}</span><small>${t.qty > 0 ? 'pagati' : 'incassati'}</small></div></${tag}>`;
+  return `<details class="rx"><summary class="row div-row"><div class="w"><div class="t1">${esc(label)}</div>
+    <div class="t2">${dShort(t.date)} · ${fmt(Math.abs(t.qty), 0)} × ${eur(pxEur, 2, { mask: false })}${sale ? ` · <span class="${cls(sale.pl)}">${eur(sale.pl, 0, { signed: true })}</span>` : ''}</div></div>
+    <div class="amt"><span>${eur(t.total, 2, { signed: true })}</span><small>${t.qty > 0 ? 'pagati' : 'incassati'}</small></div></summary>
+    <div class="xb">
+      <div class="kv"><span>Prezzo</span><span>${cur(t.price, t.ccy)} · ${eur(pxEur, 2, { mask: false })}</span></div>
+      <div class="kv"><span>Commissione DEGIRO</span><span>${eur(-t.fee, 2, { mask: false })}</span></div>
+      ${t.autofx ? `<div class="kv"><span>Cambio AutoFX</span><span>${eur(-t.autofx, 2, { mask: false })}</span></div>` : ''}
+      ${sale ? `<div class="kv"><span>Plus/minus LIFO</span><strong class="${cls(sale.pl)}">${eur(sale.pl, 2, { signed: true })}</strong></div>` : ''}
+      ${href ? `<a class="more" href="${href}">Apri il titolo ›</a>` : ''}
+    </div></details>`;
 }
 function divRow(m, label, href) {
   const x = divInfo(m);
-  const tag = href ? 'a' : 'div';
-  return `<${tag} class="row div-row" ${href ? `href="${href}"` : ''}><div class="w"><div class="t1">${esc(label)}</div>
-    <div class="t2">${dShort(x.d)}${x.perShare ? ` · ${fmt(x.qty, 0)} az. × ${cur(x.perShare, x.ccy, 4)}` : ''}</div>
-    <div class="t3">lordo ${eur(x.grossEur)} · ritenuta USA −${eur(x.whEur)} · imposta Italia −${eur(x.tax)}${x.credited != null && x.ccy !== 'EUR' ? ` · costo del cambio −${eur(x.fxCost)}<br>accreditati da DEGIRO ${eur(x.credited)}` : ''}</div></div>
-    <div class="amt"><span class="up">${eur(x.netEur, 2, { signed: true })}</span><small>${cur(x.gross, x.ccy, 2, { mask: true })} lordi</small></div></${tag}>`;
+  return `<details class="rx"><summary class="row div-row"><div class="w"><div class="t1">${esc(label)}</div>
+    <div class="t2">${dShort(x.d)}${x.perShare ? ` · ${fmt(x.qty, 0)} × ${cur(x.perShare, x.ccy, 4)}` : ''}</div></div>
+    <div class="amt"><span class="up">${eur(x.netEur, 2, { signed: true })}</span><small>${cur(x.gross, x.ccy, 2, { mask: true })} lordi</small></div></summary>
+    <div class="xb">
+      <div class="kv"><span>Lordo (cambio BCE)</span><span>${eur(x.grossEur)}</span></div>
+      <div class="kv"><span>Ritenuta USA</span><span>−${eur(x.whEur)}</span></div>
+      ${x.credited != null && x.ccy !== 'EUR' ? `<div class="kv"><span>Costo del cambio</span><span>−${eur(x.fxCost)}</span></div><div class="kv"><span>Accreditati da DEGIRO</span><span>${eur(x.credited)}</span></div>` : ''}
+      <div class="kv"><span>Imposta Italia (stima)</span><span>−${eur(x.tax)}</span></div>
+      <div class="kv"><span><strong>Netto</strong></span><strong class="up">${eur(x.netEur)}</strong></div>
+      ${href ? `<a class="more" href="${href}">Apri il titolo ›</a>` : ''}
+    </div></details>`;
 }
 
 // Dividendi netti incassati dalle azioni dei lotti indicati (quelle possedute alla data di stacco di ogni pagamento).
@@ -547,7 +563,7 @@ function viewTitle(isin) {
     <div style="display:flex;align-items:center;gap:8px;margin-top:6px"><div class="bar"><i style="width:${g == null ? 0 : Math.round(Math.abs(g) / maxLotGain * 100)}%;background:${g < 0 ? 'var(--down)' : 'var(--up)'}"></i></div><span class="muted" style="font-size:11.5px;width:150px;text-align:right">${cur(l.localPerShare, ccy)} · ${eur(l.perShare)}/az.</span></div></div>`;
   }).join('');
   return head + `<div class="pad wrap"><div class="cols"><div>
-  ${priceChart(isin, r, hedge.entry)}
+  ${priceChart(isin, r)}
   <section class="card" style="margin-top:10px">
     <div class="lbl">La tua posizione</div>
     <div class="kv"><span>Azioni</span><strong>${fmt(r.qty, r.qty % 1 ? 2 : 0)}</strong></div>
@@ -756,23 +772,24 @@ function viewDividends(p, da, a, tk) {
     <div class="months" style="grid-template-columns:repeat(${months.length},minmax(0,1fr))">${mlab}</div></section>
   <section class="card"><div class="lbl">Per titolo · ${esc(label)} · in euro al cambio BCE del pagamento</div>
     <div class="tr head lbl" style="grid-template-columns:1.3fr 1fr 1fr 1fr;padding:8px 0 6px;font-size:9.5px"><span>Titolo</span><span class="r">Lordi €</span><span class="r">Tasse e cambio €</span><span class="r">Netti €</span></div>${app.hide ? '<p class="note">Importi nascosti.</p>' : by || '<p class="note">Nessun dividendo in questo periodo.</p>'}</section>
-  <section class="card"><div class="lbl">Imposta italiana · ${esc(label)}</div>
+  <section class="card"><div class="trend-h"><div class="lbl">Dal lordo al netto · ${esc(label)}</div><button type="button" class="iconbtn sm" data-info="imposta" aria-label="Come si calcola l'imposta">${ICON.info}</button></div>
     <div class="kv"><span>Lordi al cambio BCE (base imponibile)</span><span>${eur(T.gross)}</span></div>
     <div class="kv"><span>Ritenuta USA</span><span>−${eur(T.wh)}</span></div>
     ${T.fx ? `<div class="kv"><span>Costo del cambio (AutoFX DEGIRO)</span><span>−${eur(T.fx)}</span></div>` : ''}
     <div class="kv"><span>Accreditati da DEGIRO</span><strong>${eur(T.gross - T.wh - T.fx)}</strong></div>
-    ${taxRows.map(([k, l]) => `<div class="kv"><span>${k === mode ? '<strong>' + l + '</strong>' : l}</span><span>${k === mode ? '<strong>' : ''}−${eur(taxOf(k))}${k === mode ? '</strong>' : ''}</span></div>`).join('')}
+    <div class="kv"><span>Imposta italiana (stima)</span><span>−${eur(taxOf(mode))}</span></div>
     <div class="kv"><span><strong>Netto finale</strong></span><strong class="up">${eur(T.gross - T.wh - T.fx - taxOf(mode))}</strong></div>
-    <p class="note">In grassetto il metodo scelto (Altro → Impostazioni). Si versa con il quadro RM nel modello Redditi dell'anno dopo.</p></section>
+    <details class="n" style="font-size:12.5px;margin-top:6px"><summary class="more" style="display:inline-flex">Confronta i metodi di calcolo ›</summary>
+      ${taxRows.map(([k, l]) => `<div class="kv"><span>${l}${k === mode ? ' <span class="badge-b">in uso</span>' : ''}</span><span>−${eur(taxOf(k))}</span></div>`).join('')}
+    </details></section>
   </div><div>
   <section class="cards2">
     <div class="card"><div class="lbl">Prossimi 12 mesi${tk ? ' · ' + esc(tk) : ''}</div><div class="n" style="font-size:20px;font-weight:700;margin-top:4px">${expEur ? eur(expEur, 0) : '—'}</div>
-    <div class="n muted" style="font-size:11.5px;line-height:1.45">lordi attesi${expEur ? (() => { const pos = tk ? app.val.rows.find((r) => r.ticker === tk) : null; const v = pos ? pos.mv : app.val.value, c = pos ? pos.costEur : app.val.cost; return '<br>' + pct(expEur / v, 2, false) + ' sul valore · ' + pct(expEur / c, 2, false) + ' sul costo'; })() : ''}</div></div>
+    <div class="n muted" style="font-size:11.5px;line-height:1.45">lordi attesi${expEur ? (() => { const pos = tk ? app.val.rows.find((r) => r.ticker === tk) : null; const v = pos ? pos.mv : app.val.value; return ' · ' + pct(expEur / v, 1, false) + ' annuo'; })() : ''}</div></div>
     <div class="card"><div class="lbl">Negli anni${tk ? ' · ' + esc(tk) : ''}</div>${yrs.map((y) => { const rs = all.filter((r) => r.x.d.startsWith(String(y)) && (!tk || r.tk === tk)); if (!rs.length) return ''; const g = rs.reduce((acc, r) => acc + r.x.grossEur, 0), net = rs.reduce((acc, r) => acc + r.x.netEur, 0), usd = rs.reduce((acc, r) => acc + r.x.gross, 0); return `<a class="kv" href="${'#/dividendi?' + new URLSearchParams(Object.entries({ p: 'y' + y, t: tk }).filter(([, v]) => v))}" style="color:var(--ink)"><span>${y}<small class="muted" style="display:block;font-size:11px">${cur(usd, 'USD', 0, { mask: true })} lordi</small></span><span style="text-align:right"><strong>${eur(g)}</strong><small class="muted" style="display:block;font-size:11px">netti ${eur(net, 0)}</small></span></a>`; }).join('')}</div>
   </section>
-  <section class="card" style="margin-top:10px"><div class="lbl">In arrivo${tk ? ' · ' + esc(tk) : ''}</div>
-    <div class="list">${up.slice(0, 12).map((u) => `<div class="row"><div class="w"><div class="t1">${esc(u.ticker)} ${u.estimated ? `<span class="n muted" style="font-size:11px">${u.fromHistory ? 'stima dai tuoi dividendi' : 'stima'}</span>` : ''}</div><div class="t2">pagamento ${u.fromHistory ? 'verso il ' : ''}${dIt(u.pay, true)}${u.fromHistory ? '' : ' · stacco ' + dIt(u.ex)} · ${fmt(u.qty, 0)} az. × ${cur(u.perShare, u.ccy, 4)}</div></div><div class="amt"><span>${eur(u.gross / (M.fxNow(u.ccy) || 1))}</span><small>${cur(u.gross, u.ccy, 2, { mask: true })} lordi</small></div></div>`).join('') || '<p class="note">Nessun dividendo atteso.</p>'}</div>
-    ${up.some((u) => u.fromHistory) ? `<p class="note">Le stime vengono dai dividendi che hai già ricevuto; le date annunciate arrivano da Alpha Vantage. ${avStatusHtml()}</p>` : ''}</section>
+  <section class="card" style="margin-top:10px"><div class="trend-h"><div class="lbl">In arrivo${tk ? ' · ' + esc(tk) : ''}</div>${up.some((u) => u.estimated) ? `<button type="button" class="iconbtn sm" data-info="arrivo" aria-label="Da dove vengono le date">${ICON.info}</button>` : ''}</div>
+    <div class="list">${up.slice(0, 8).map((u) => `<div class="row"><div class="w"><div class="t1">${esc(u.ticker)}${u.estimated ? ' <span class="badge-g">stima</span>' : ''}</div><div class="t2">${u.fromHistory ? 'verso il ' : ''}${dIt(u.pay, true)} · ${fmt(u.qty, 0)} × ${cur(u.perShare, u.ccy, 2)}</div></div><div class="amt"><span>${eur(u.gross / (M.fxNow(u.ccy) || 1))}</span><small>lordi</small></div></div>`).join('') || '<p class="note">Nessun dividendo atteso.</p>'}</div></section>
   </div></div></div>`;
 }
 
@@ -1067,15 +1084,14 @@ function periodStart(key, first) {
   const p = PERIODS.find((x) => x[0] === key);
   return p && p[1] ? M.addDays(t, -p[1]) : first;
 }
-function trendBlock() {
+// Dati dell'andamento per il periodo scelto (usati dalla scheda e dalla vista a schermo intero).
+function trendData(key) {
   const H = history(); const pts = H.points;
-  if (pts.length < 3) return '';
-  const key = app.period || '1A';
+  if (pts.length < 3) return null;
   const from = periodStart(key, pts[0].d);
   let i0 = pts.findIndex((p) => p.d >= from); if (i0 < 0) i0 = 0; if (i0 > 0) i0--; // parto dall'ultimo punto prima dell'inizio
   const sel = pts.slice(i0);
   const ret = periodReturn(pts, sel[0].d, sel[sel.length - 1].d);
-  // Tasso annuo composto: IRR (sui tuoi versamenti, con le loro date) e TWR (solo l'andamento degli investimenti).
   const a0 = sel[0], b0 = sel[sel.length - 1];
   const deps = [...app.state.mv.values()].filter((m) => m.kind === 'deposit' || m.kind === 'withdrawal').map((m) => ({ d: m.date, v: -m.amount / (m.ccy === 'EUR' ? 1 : M.fx(m.ccy, m.date) || 1) }));
   const fl = key === 'Tutto' ? deps.filter((f) => f.d <= b0.d) : [{ d: a0.d, v: -a0.total }, ...deps.filter((f) => f.d > a0.d && f.d <= b0.d)];
@@ -1088,36 +1104,97 @@ function trendBlock() {
   const spanDays = (new Date(b0.d) - new Date(key === 'Tutto' && deps.length ? deps.map((f) => f.d).sort()[0] : a0.d)) / 86400000;
   const all = [...new Set([...app.res.positions.map((p) => p.ticker), ...pastTickers()].filter(Boolean))];
   const st = M.historyStatus(all);
-  const missing = st.total - st.have;
-  const xs = sel.map((p) => p.d);
-  const chart = lineChart({
-    xs, width: cw(), height: 200, label: 'Valore del portafoglio e capitale versato nel tempo',
+  return { key, sel, ret, irr, tw, bench, benchEnd, benchIrr, spanDays, st, missing: st.total - st.have, b0 };
+}
+function trendChart(T, w, h) {
+  const { sel, bench, key } = T;
+  const long = key === 'Tutto' || key === '1A';
+  return lineChart({
+    xs: sel.map((p) => p.d), width: w, height: h, label: 'Valore del portafoglio, capitale versato e S&P 500 nel tempo',
     series: [
-      { name: 'Valore (titoli + liquidità)', values: sel.map((p) => p.total), color: '#1f78c8', area: true },
-      { name: 'Capitale versato', values: sel.map((p) => p.deposits), color: '#6b6b6b', dash: true },
-      ...(bench ? [{ name: 'S&P 500, stessi versamenti', values: bench.values, color: '#c2410c' }] : []),
+      { name: 'Il tuo conto', values: sel.map((p) => p.total), color: '#1f78c8', area: true },
+      { name: 'Versati', values: sel.map((p) => p.deposits), color: '#6b6b6b', dash: true },
+      ...(bench ? [{ name: 'S&P 500', values: bench.values, color: '#c2410c' }] : []),
     ],
-    yfmt: kfmt, xfmt: (d) => { const [y, m] = d.split('-'); return MESI[Number(m) - 1] + (key === 'Tutto' || key === '1A' ? " '" + y.slice(2) : ''); },
-    capfmt: (i) => { const p = sel[i]; const g = p.total - p.deposits; return `<strong>${dShort(p.d)}</strong> · valore <strong>${eur(p.total, 0)}</strong> · versati ${eur(p.deposits, 0)} · guadagno <span class="${cls(g)}">${eur(g, 0, { signed: true })}</span>${bench ? ` · S&P 500 ${eur(bench.values[i], 0)}` : ''}${p.missing.length ? ` <span title="Prezzo stimato">*</span>` : ''}`; },
+    yfmt: kfmt, xfmt: (d) => { const [y, m] = d.split('-'); return MESI[Number(m) - 1] + (long ? " '" + y.slice(2) : ''); },
+    capfmt: (i) => { const p = sel[i]; return `<strong>${dShort(p.d)}</strong> · <span style="color:#1f78c8">●</span> ${eur(p.total, 0)}${bench ? ` · <span style="color:#c2410c">●</span> ${eur(bench.values[i], 0)}` : ''} · versati ${eur(p.deposits, 0)}${p.missing.length ? '*' : ''}`; },
   });
-  return `<section class="card" style="margin-bottom:14px">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
-      <div><div class="lbl">Andamento</div>
-      ${ret ? `<div class="n ${cls(ret.gain)}" style="font-size:20px;font-weight:700;margin-top:4px">${eur(ret.gain, 0, { signed: true })} <span style="font-size:15px">(${pct(ret.pct, 1)})</span></div>
-      <div class="n muted" style="font-size:12px">rendimento ${key === 'Tutto' ? 'dall\'inizio' : 'nel periodo'}, al netto dei versamenti${ret.flows ? ' (' + eur(ret.flows, 0) + ' versati)' : ''}</div>` : ''}
-      ${irr != null ? `<div class="n" style="font-size:13px;margin-top:8px">Rendimento medio annuo composto: <strong class="${cls(irr)}">${pct(irr, 1)}</strong> <span class="muted">sui tuoi versamenti (IRR)</span>${tw && tw.annual != null ? ` · <strong class="${cls(tw.annual)}">${pct(tw.annual, 1)}</strong> <span class="muted">degli investimenti (TWR${missing > 0 ? ', provvisorio finché lo storico prezzi non è completo' : ''})</span>` : ''}</div>
-      ${spanDays < 365 ? '<div class="n muted" style="font-size:11.5px">Periodo inferiore a un anno: il tasso annuo proietta su 12 mesi l\'andamento del periodo, quindi va letto con cautela.</div>' : ''}
-      ${bench ? (() => { const diff = b0.total - benchEnd; return `<div class="bench"><div class="lbl" style="font-size:9.5px">Confronto con l'S&P 500</div>
-        <div class="n" style="font-size:13px;margin-top:3px">Con gli stessi soldi, negli stessi giorni, in un ETF sull'S&P 500${bench.adjusted ? ' (dividendi reinvestiti)' : ''} avresti <strong>${eur(benchEnd, 0)}</strong>${benchIrr != null ? ` · <strong>${pct(benchIrr, 1)}</strong> annuo` : ''}.</div>
-        <div class="n" style="font-size:14px;font-weight:700;margin-top:3px" ><span class="${cls(diff)}">${diff >= 0 ? 'Stai battendo l\'indice di ' : 'Sei sotto l\'indice di '}${eur(Math.abs(diff), 0)}</span>${irr != null && benchIrr != null ? ` <span class="muted" style="font-weight:400;font-size:12px">(${(irr - benchIrr >= 0 ? '+' : '−') + fmt(Math.abs(irr - benchIrr) * 100, 1)} punti all'anno)</span>` : ''}</div>
-        <div class="n muted" style="font-size:11px;margin-top:2px">In euro, al cambio BCE di ogni versamento. Senza commissioni né tasse per l'ETF${missing > 0 ? '; il tuo valore nel passato è ancora stimato, quello di oggi è esatto' : ''}.</div></div>`; })() : (M.keys().alphavantage ? '<div class="n muted" style="font-size:11.5px;margin-top:8px">Il confronto con l\'S&P 500 compare appena Alpha Vantage fornisce lo storico dell\'indice (1 richiesta).</div>' : '')}
-      <details class="n muted" style="font-size:11.5px;margin-top:4px"><summary style="cursor:pointer;color:var(--blue);min-height:30px;display:flex;align-items:center">Cosa vogliono dire</summary>
-      <p style="margin:4px 0 0;line-height:1.45"><strong>IRR</strong>: il tasso annuo composto che hanno reso i tuoi soldi, tenendo conto di quanto e quando li hai versati. È come un deposito che rende ogni anno quella percentuale. <strong>TWR</strong>: il rendimento annuo delle tue scelte di investimento, senza l'effetto dei versamenti; è quello che si usa per confrontarsi con un indice o un fondo.${key === 'Tutto' ? '' : ' Per il periodo scelto parto dal valore del conto all\'inizio del periodo.'}</p></details>` : ''}</div>
-      <div class="chips" role="group" aria-label="Periodo">${PERIODS.map(([k]) => `<button type="button" class="chip ${k === key ? 'on' : ''}" data-period="${k}" aria-pressed="${k === key}">${k}</button>`).join('')}</div>
+}
+const periodChips = (key) => `<div class="chips seg" role="group" aria-label="Periodo">${PERIODS.map(([k]) => `<button type="button" class="chip ${k === key ? 'on' : ''}" data-period="${k}" aria-pressed="${k === key}">${k}</button>`).join('')}</div>`;
+function trendBlock() {
+  const key = app.period || '1A';
+  const T = trendData(key); if (!T) return '';
+  const { ret, irr, tw, bench, benchEnd, benchIrr, missing } = T;
+  const diff = bench ? T.b0.total - benchEnd : null;
+  const tile = (lbl, val, sub, c = '') => `<div class="tile"><div class="lbl">${lbl}</div><div class="tv ${c}">${val}</div>${sub ? `<div class="ts">${sub}</div>` : ''}</div>`;
+  return `<section class="card trend" style="margin-bottom:14px">
+    <div class="trend-h"><div class="lbl">Andamento</div>
+      <span><button type="button" class="iconbtn sm" data-info="andamento" aria-label="Come leggere questi numeri">${ICON.info}</button>
+      <button type="button" class="iconbtn sm" data-expand="trend" aria-label="Ingrandisci il grafico">${ICON.expand}</button></span></div>
+    ${ret ? `<div class="n ${cls(ret.gain)}" style="font-size:24px;font-weight:700;margin-top:2px">${eur(ret.gain, 0, { signed: true })} <span style="font-size:15px">${pct(ret.pct, 1)}</span></div>
+    <div class="n muted" style="font-size:12px">${key === 'Tutto' ? 'dall\'inizio' : 'nel periodo'}, al netto dei versamenti</div>` : ''}
+    <div class="tiles">
+      ${irr != null ? tile('Annuo · IRR', pct(irr, 1), 'sui tuoi versamenti', cls(irr)) : ''}
+      ${tw && tw.annual != null ? tile('Annuo · TWR', pct(tw.annual, 1) + (missing > 0 ? '*' : ''), 'degli investimenti', cls(tw.annual)) : ''}
+      ${bench ? tile('vs S&P 500', eur(diff, 0, { signed: true }), benchIrr != null && irr != null ? `${(irr - benchIrr >= 0 ? '+' : '−') + fmt(Math.abs(irr - benchIrr) * 100, 1)} punti/anno` : '', cls(diff)) : ''}
     </div>
-    ${chart}
-    ${missing > 0 ? `<p class="note">${M.keys().alphavantage ? `Storico prezzi scaricato per ${st.have} titoli su ${st.total}: si completa da solo nei prossimi giorni (Alpha Vantage gratuito permette 25 richieste al giorno). Fino ad allora, per i titoli mancanti uso l'ultimo prezzo di acquisto o vendita (*).` : 'Per lo storico dei prezzi serve la chiave Alpha Vantage (Altro → Impostazioni). Senza, uso i prezzi di acquisto e vendita.'}</p>` : ''}
+    ${bench ? `<p class="n" style="font-size:12.5px;margin:8px 0 0">Con gli stessi versamenti nell'S&P 500 avresti <strong>${eur(benchEnd, 0)}</strong>${benchIrr != null ? ` (${pct(benchIrr, 1)} annuo)` : ''}.</p>` : ''}
+    <button type="button" class="more" data-info="andamento">Come leggere questi numeri ›</button>
+    ${periodChips(key)}
+    ${trendChart(T, cw(), 190)}
+    ${missing > 0 || T.spanDays < 365 ? `<p class="note" style="margin-top:4px">${missing > 0 ? `* Storico prezzi ${T.st.have}/${T.st.total}: in completamento.` : ''}${T.spanDays < 365 ? ' Periodo sotto l\'anno: tassi annui indicativi.' : ''}</p>` : ''}
   </section>`;
+}
+
+// ---------- Spiegazioni (pannello che si apre con ⓘ) ----------
+const INFO = {
+  andamento: () => { const T = trendData(app.period || '1A') || {}; return `<h2>Come leggere l'andamento</h2>
+    <p><strong>Guadagno nel periodo</strong>: quanto è cresciuto il conto (titoli più liquidità), togliendo i soldi che hai versato nel frattempo.</p>
+    <p><strong>IRR</strong>: il tasso annuo composto che hanno reso i tuoi soldi, tenendo conto di quanto e quando li hai versati. È come un deposito che rende ogni anno quella percentuale.</p>
+    <p><strong>TWR</strong>: il rendimento annuo delle tue scelte di investimento, senza l'effetto dei versamenti. Si usa per confrontarsi con un indice o un fondo.</p>
+    <p><strong>vs S&P 500</strong>: quanto avresti oggi se ogni versamento fosse andato, lo stesso giorno, in un ETF sull'S&P 500${T.bench && T.bench.adjusted ? ' con i dividendi reinvestiti' : ''}: ${T.benchEnd ? eur(T.benchEnd, 0) : '—'}${T.benchIrr != null ? ', ' + pct(T.benchIrr, 1) + ' annuo' : ''}. In euro al cambio BCE di ogni versamento, senza commissioni né tasse dell'ETF.</p>
+    ${(app.period || '1A') !== 'Tutto' ? '<p>Per i periodi parziali il calcolo parte dal valore del conto all\'inizio del periodo.</p>' : ''}
+    ${T.missing > 0 ? `<p><strong>*</strong> Lo storico prezzi è scaricato per ${T.st.have} titoli su ${T.st.total}. Si completa da solo (Alpha Vantage gratuito: 25 richieste al giorno); intanto per i titoli mancanti uso l'ultimo prezzo di acquisto o vendita. Il valore di oggi è sempre esatto.</p>` : ''}`; },
+  arrivo: () => `<h2>Dividendi in arrivo</h2>
+    <p>Le date annunciate (stacco e pagamento) arrivano da Alpha Vantage. Quando mancano, l'app stima il prossimo pagamento dai dividendi che hai già ricevuto: stessa cadenza e stesso importo per azione dell'ultimo, per le azioni che hai oggi. Le righe stimate sono segnate «stima».</p>
+    <p class="note">${avStatusHtml()}</p>`,
+  imposta: () => `<h2>Imposta sui dividendi</h2>
+    <p>I dividendi esteri si tassano al 26% in dichiarazione (quadro RM del modello Redditi, l'anno dopo), sul lordo in euro al cambio BCE del giorno di pagamento, senza dedurre costi.</p>
+    <p><strong>Sul netto frontiera</strong>: 26% dopo la ritenuta USA del 15%. <strong>Sul lordo</strong>: 26% sull'intero dividendo, come il rendiconto DEGIRO. <strong>Con credito</strong>: 11%, scalando la ritenuta USA (posizione contestata dall'Agenzia).</p>
+    <p>Il metodo si sceglie in Altro → Impostazioni. Il costo del cambio è quello che DEGIRO trattiene convertendo i dollari: riduce quanto incassi, non le tasse.</p>`,
+};
+function openSheet(html) {
+  closeSheet();
+  const d = document.createElement('div'); d.className = 'sheet-bg'; d.id = 'sheet';
+  d.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><button type="button" class="iconbtn sheet-x" aria-label="Chiudi">✕</button>${html}</div>`;
+  d.onclick = (e) => { if (e.target === d || e.target.closest('.sheet-x')) closeSheet(); };
+  document.body.appendChild(d);
+}
+function closeSheet() { const d = $('#sheet'); if (d) d.remove(); }
+
+// ---------- Grafico a schermo intero (anche in orizzontale) ----------
+function openFull(kind, arg) {
+  closeFull();
+  const d = document.createElement('div'); d.className = 'full'; d.id = 'full';
+  document.body.appendChild(d); document.body.style.overflow = 'hidden';
+  const draw = () => {
+    const w = window.innerWidth - 32, h = Math.max(200, window.innerHeight - 190);
+    let body = '';
+    if (kind === 'trend') { const key = app.period || '1A'; const T = trendData(key); body = `<div class="full-h"><strong>Andamento</strong><button type="button" class="iconbtn full-x" aria-label="Chiudi">✕</button></div>${periodChips(key)}${T ? trendChart(T, w, h) : ''}`; }
+    else if (kind === 'price') { body = `<div class="full-h"><strong>${esc(secInfo(arg).ticker || '')} · prezzo</strong><button type="button" class="iconbtn full-x" aria-label="Chiudi">✕</button></div>${priceChartSvg(arg, w, h)}`; }
+    d.innerHTML = body;
+    d.querySelector('.full-x').onclick = closeFull;
+    d.querySelectorAll('[data-period]').forEach((b) => b.onclick = () => { app.period = b.dataset.period; draw(); });
+    wireCharts(d);
+  };
+  app._fullDraw = draw; draw();
+  window.addEventListener('resize', draw);
+}
+function closeFull() {
+  const d = $('#full'); if (!d) return;
+  d.remove(); document.body.style.overflow = '';
+  if (app._fullDraw) window.removeEventListener('resize', app._fullDraw);
+  app._keepScroll = true; render();
 }
 
 // ---------- Composizione e risultati ----------
@@ -1140,10 +1217,13 @@ function analysisBlock() {
 }
 
 // ---------- Grafico del titolo ----------
-function priceChart(isin, r, entry) {
+function priceChartSvg(isin, w, h) {
+  const r = app.val.rows.find((x) => x.isin === isin); if (!r) return '';
+  const info = secInfo(isin); const opp = info.ticker ? app.state.opp.get(info.ticker) : null;
+  const entry = opp ? opp.entry : (info.hedge || {}).entry;
   const tk = r.ticker; const s = tk ? M.getSeries(tk) : null;
+  if (!s || !s.length) return '';
   const trades = [...app.state.tx.values()].filter((t) => t.isin === isin && !t.corporate).sort((a, b) => a.date.localeCompare(b.date));
-  if (!s || !s.length) return `<section class="card"><div class="lbl">Andamento del prezzo</div><p class="note">${M.keys().alphavantage ? 'Sto scaricando lo storico dei prezzi: il grafico compare tra qualche secondo (o al prossimo aggiornamento, se il limite giornaliero di Alpha Vantage è esaurito).' : 'Per il grafico serve la chiave Alpha Vantage (Altro → Impostazioni).'}</p></section>`;
   const start = M.addDays(trades.length ? trades[0].date : M.today(), -182);
   const pts = s.filter(([d]) => d >= start);
   if (r.price != null && (!pts.length || pts[pts.length - 1][0] < M.today())) pts.push([M.today(), r.price]);
@@ -1151,13 +1231,16 @@ function priceChart(isin, r, entry) {
   const markers = trades.filter((t) => t.date >= xs[0]).map((t) => ({ x: t.date, y: t.price, kind: t.qty > 0 ? 'buy' : 'sell', title: `${t.qty > 0 ? 'Acquisto' : 'Vendita'} di ${fmt(Math.abs(t.qty), 0)} a ${fmt(t.price)} il ${dShort(t.date)}` }));
   const hl = [{ y: r.avgLocal, label: 'Prezzo medio ' + fmt(r.avgLocal), color: '#121212', dash: '5 4' }];
   if (entry) hl.push({ y: Number(entry), label: 'Ingresso fondo ' + fmt(Number(entry)), color: '#1f78c8', dash: '2 3' });
-  const first = pts[0][1], last = pts[pts.length - 1][1];
-  return `<section class="card"><div class="lbl">Andamento del prezzo · settimanale</div>
-    ${lineChart({ xs, width: cw(window.innerWidth >= 900 ? 2 / 3 : 1), height: 190, label: `Prezzo di ${tk} con acquisti e vendite`, series: [{ name: tk, values: pts.map((p) => p[1]), color: '#1f78c8' }],
+  const first = pts[0][1];
+  return lineChart({ xs, width: w, height: h, label: `Prezzo di ${tk} con acquisti e vendite`, series: [{ name: tk, values: pts.map((p) => p[1]), color: '#1f78c8' }],
       markers, hlines: hl, yfmt: (v) => fmt(v, v < 100 ? 1 : 0), xfmt: (d) => { const [y, m] = d.split('-'); return MESI[Number(m) - 1] + " '" + y.slice(2); },
-      capfmt: (i) => `<strong>${dShort(pts[i][0])}</strong> · ${cur(pts[i][1], r.ccy)} · <span class="${clsP(pts[i][1] / first - 1)}">${pct(pts[i][1] / first - 1, 1)}</span> dall'inizio del grafico` })}
-    <div class="legend" style="margin-top:4px"><span><b class="tri up"></b>tuoi acquisti</span><span><b class="tri dn"></b>tue vendite</span><span><i style="border-color:#121212;border-top-style:dashed"></i>prezzo medio</span>${entry ? '<span><i style="border-color:#1f78c8;border-top-style:dotted"></i>ingresso del fondo</span>' : ''}</div>
-  </section>`;
+      capfmt: (i) => `<strong>${dShort(pts[i][0])}</strong> · ${cur(pts[i][1], r.ccy)} · <span class="${clsP(pts[i][1] / first - 1)}">${pct(pts[i][1] / first - 1, 1)}</span>` })
+    + `<div class="legend" style="margin-top:4px"><span><b class="tri up"></b>acquisti</span><span><b class="tri dn"></b>vendite</span><span><i style="border-color:#121212;border-top-style:dashed"></i>prezzo medio</span>${entry ? '<span><i style="border-color:#1f78c8;border-top-style:dotted"></i>ingresso fondo</span>' : ''}</div>`;
+}
+function priceChart(isin, r) {
+  const svg = priceChartSvg(isin, cw(window.innerWidth >= 900 ? 2 / 3 : 1), 190);
+  if (!svg) return `<section class="card"><div class="lbl">Andamento del prezzo</div><p class="note">${M.keys().alphavantage ? 'Il grafico compare appena arriva lo storico dei prezzi da Alpha Vantage.' : 'Per il grafico serve la chiave Alpha Vantage (Altro → Impostazioni).'}</p></section>`;
+  return `<section class="card"><div class="trend-h"><div class="lbl">Andamento del prezzo · settimanale</div><button type="button" class="iconbtn sm" data-expand="price" data-arg="${esc(isin)}" aria-label="Ingrandisci il grafico">${ICON.expand}</button></div>${svg}</section>`;
 }
 
 // ---------- Opportunità ----------
