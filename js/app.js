@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.6.1';
+const VERSION = '1.6.2';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -783,10 +783,9 @@ function viewDividends(p, da, a, tk) {
       ${taxRows.map(([k, l]) => `<div class="kv"><span>${l}${k === mode ? ' <span class="badge-b">in uso</span>' : ''}</span><span>−${eur(taxOf(k))}</span></div>`).join('')}
     </details></section>
   </div><div>
-  <section class="cards2">
-    <div class="card"><div class="lbl">Prossimi 12 mesi${tk ? ' · ' + esc(tk) : ''}</div><div class="n" style="font-size:20px;font-weight:700;margin-top:4px">${expEur ? eur(expEur, 0) : '—'}</div>
-    <div class="n muted" style="font-size:11.5px;line-height:1.45">lordi attesi${expEur ? (() => { const pos = tk ? app.val.rows.find((r) => r.ticker === tk) : null; const v = pos ? pos.mv : app.val.value; return ' · ' + pct(expEur / v, 1, false) + ' annuo'; })() : ''}</div></div>
-    <div class="card"><div class="lbl">Negli anni${tk ? ' · ' + esc(tk) : ''}</div>${yrs.map((y) => { const rs = all.filter((r) => r.x.d.startsWith(String(y)) && (!tk || r.tk === tk)); if (!rs.length) return ''; const g = rs.reduce((acc, r) => acc + r.x.grossEur, 0), net = rs.reduce((acc, r) => acc + r.x.netEur, 0), usd = rs.reduce((acc, r) => acc + r.x.gross, 0); return `<a class="kv" href="${'#/dividendi?' + new URLSearchParams(Object.entries({ p: 'y' + y, t: tk }).filter(([, v]) => v))}" style="color:var(--ink)"><span>${y}<small class="muted" style="display:block;font-size:11px">${cur(usd, 'USD', 0, { mask: true })} lordi</small></span><span style="text-align:right"><strong>${eur(g)}</strong><small class="muted" style="display:block;font-size:11px">netti ${eur(net, 0)}</small></span></a>`; }).join('')}</div>
+  <section class="card">
+    <div class="trend-h"><div class="lbl">Negli anni${tk ? ' · ' + esc(tk) : ''}</div></div>
+    ${barsH(yrs.map((y) => { const rs = all.filter((r) => r.x.d.startsWith(String(y)) && (!tk || r.tk === tk)); if (!rs.length) return null; const g = rs.reduce((acc, r) => acc + r.x.grossEur, 0), net = rs.reduce((acc, r) => acc + r.x.netEur, 0); return { label: String(y), sub: 'netti ' + eur(net, 0), value: g, text: eur(g, 0), href: '#/dividendi?' + new URLSearchParams(Object.entries({ p: 'y' + y, t: tk }).filter(([, v]) => v)) }; }).filter(Boolean).concat(expEur ? [{ label: 'Prossimi 12 mesi', sub: 'attesi · ' + (() => { const pos = tk ? app.val.rows.find((r) => r.ticker === tk) : null; const v = pos ? pos.mv : app.val.value; return pct(expEur / v, 1, false) + ' annuo'; })(), value: expEur, text: eur(expEur, 0) }] : []), { label: 'Dividendi lordi per anno' })}
   </section>
   <section class="card" style="margin-top:10px"><div class="trend-h"><div class="lbl">In arrivo${tk ? ' · ' + esc(tk) : ''}</div>${up.some((u) => u.estimated) ? `<button type="button" class="iconbtn sm" data-info="arrivo" aria-label="Da dove vengono le date">${ICON.info}</button>` : ''}</div>
     <div class="list">${up.slice(0, 8).map((u) => `<div class="row"><div class="w"><div class="t1">${esc(u.ticker)}${u.estimated ? ' <span class="badge-g">stima</span>' : ''}</div><div class="t2">${u.fromHistory ? 'verso il ' : ''}${dIt(u.pay, true)} · ${fmt(u.qty, 0)} × ${cur(u.perShare, u.ccy, 2)}</div></div><div class="amt"><span>${eur(u.gross / (M.fxNow(u.ccy) || 1))}</span><small>lordi</small></div></div>`).join('') || '<p class="note">Nessun dividendo atteso.</p>'}</div></section>
@@ -1155,6 +1154,12 @@ const INFO = {
     <p><strong>vs S&P 500</strong>: quanto avresti oggi se ogni versamento fosse andato, lo stesso giorno, in un ETF sull'S&P 500${T.bench && T.bench.adjusted ? ' con i dividendi reinvestiti' : ''}: ${T.benchEnd ? eur(T.benchEnd, 0) : '—'}${T.benchIrr != null ? ', ' + pct(T.benchIrr, 1) + ' annuo' : ''}. In euro al cambio BCE di ogni versamento, senza commissioni né tasse dell'ETF.</p>
     ${(app.period || '1A') !== 'Tutto' ? '<p>Per i periodi parziali il calcolo parte dal valore del conto all\'inizio del periodo.</p>' : ''}
     ${T.missing > 0 ? `<p><strong>*</strong> Lo storico prezzi è scaricato per ${T.st.have} titoli su ${T.st.total}. Si completa da solo (Alpha Vantage gratuito: 25 richieste al giorno); intanto per i titoli mancanti uso l'ultimo prezzo di acquisto o vendita. Il valore di oggi è sempre esatto.</p>` : ''}`; },
+  budget: () => `<h2>Come si divide il budget</h2>
+    <p>Il totale si divide tra i titoli «nel budget» in proporzione a quanto il fondo ha investito in ciascuno (azioni del fondo × prezzo d'ingresso).</p>
+    <p><strong>Previsto</strong> (blu) è la tua quota per quel titolo; <strong>Investito</strong> (verde) è quanto hai speso finora, commissioni comprese. La linea nera segna il livello previsto: il tratteggio mostra quanto manca, in rosso se sei oltre.</p>`,
+  sconto: () => `<h2>Distanza dall'ingresso</h2>
+    <p>Quanto il prezzo di oggi è lontano dal prezzo d'ingresso stimato del fondo. In verde (−) oggi costa meno di quanto l'ha pagato il fondo; in rosso (+) costa di più.</p>
+    <p>Tocca un titolo per i dettagli: quota della società in mano al fondo, minimo e massimo dell'anno, P/E, il tuo obiettivo e quanto investire al prossimo crollo.</p>`,
   arrivo: () => `<h2>Dividendi in arrivo</h2>
     <p>Le date annunciate (stacco e pagamento) arrivano da Alpha Vantage. Quando mancano, l'app stima il prossimo pagamento dai dividendi che hai già ricevuto: stessa cadenza e stesso importo per azione dell'ultimo, per le azioni che hai oggi. Le righe stimate sono segnate «stima».</p>
     <p class="note">${avStatusHtml()}</p>`,
@@ -1274,12 +1279,12 @@ function viewOpps(f, order) {
   const items = rows.map(({ o, c }) => {
     const w = c.disc == null ? 0 : Math.min(50, Math.max(0.5, Math.abs(c.disc) / maxD * 50));
     return `<div class="oppw"><a class="opp" href="#/opportunita/${encodeURIComponent(o.ticker)}">
-      <div class="l1"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="tk">${esc(o.ticker)}</span><span class="nm">${esc(c.name)}</span>${o.budget ? '<span class="badge-b">budget</span>' : ''}${c.pos ? '<span class="badge-b">in portafoglio</span>' : ''}</span>
+      <div class="l1"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="tk">${esc(o.ticker)}</span>${o.budget ? '<span class="dot-b" title="Nel budget"></span>' : ''}<span class="nm">${esc(c.name)}</span></span>
       <span class="px">${c.price != null ? cur(c.price, 'USD') : '—'} <span class="${clsP(c.dayPct)}" style="font-size:12px;font-weight:600">${c.dayPct != null ? arrowP(c.dayPct) + pct(Math.abs(c.dayPct), 1, false) : ''}</span></span></div>
       <div class="l2"><span class="hb div" aria-hidden="true"><i class="${c.disc < 0 ? 'neg' : 'pos'}" style="${c.disc < 0 ? `right:50%;width:${w}%` : `left:50%;width:${w}%`}"></i><em></em></span>
-      <span class="pct ${c.disc > 0 ? 'up' : c.disc < 0 ? 'down' : ''}">${c.disc == null ? '—' : c.disc > 0 ? 'sconto ' + pct(c.disc, 1, false) : 'sopra di ' + pct(-c.disc, 1, false)}</span></div>
-      <div class="l3">${esc(o.fund || 'Fondo')} ${o.entry ? `${esc([o.quarter, o.year].filter(Boolean).join(' '))} a ${cur(o.entry, 'USD')}` : ''}${c.shareCo != null ? ` · ${pct(c.shareCo, c.shareCo < 0.01 ? 2 : 1, false)} della società` : ''}${o.target || c.invested ? ` · tu: ${o.target ? 'obiettivo ' + eur(o.target, 0) : ''}${o.target && c.invested ? ', ' : ''}${c.invested ? 'investiti ' + eur(c.invested, 0) : ''}` : ''}${o.crash ? ` · al prossimo crollo ${eur(o.crash, 0)}` : ''}</div>
-    </a><button type="button" class="opp-x" data-del="${esc(o.ticker)}" aria-label="Togli ${esc(o.ticker)} dalla lista" title="Togli dalla lista">${ICON.trash}</button></div>`;
+      <span class="pct ${c.disc > 0 ? 'up' : c.disc < 0 ? 'down' : ''}">${c.disc == null ? '—' : (c.disc > 0 ? '−' : '+') + fmt(Math.abs(c.disc) * 100, 1) + '%'}</span></div>
+      <div class="l3">${o.entry ? `ingresso ${cur(o.entry, 'USD')} · ${esc([o.quarter, o.year].filter(Boolean).join(' '))}` : esc(o.fund || '')}${c.invested ? ` · <span class="mine">investiti ${eur(c.invested, 0)}</span>` : ''}</div>
+    </a>${app.oppEdit ? `<button type="button" class="opp-x" data-del="${esc(o.ticker)}" aria-label="Togli ${esc(o.ticker)} dalla lista" title="Togli dalla lista">${ICON.trash}</button>` : ''}</div>`;
   }).join('');
   const fs = [['tutte', 'Tutte'], ['sconto', 'Sotto l\'ingresso'], ['budget', 'Nel budget'], ['miei', 'In portafoglio']];
   const os = [['sconto', 'Sconto'], ['fondo', 'Peso del fondo'], ['nome', 'Nome']];
@@ -1291,16 +1296,16 @@ function viewOpps(f, order) {
     </div></header>
   <div class="pad wrap"><div class="cols rev">
   <section class="side-col"><div class="card" style="margin-bottom:14px">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div class="lbl">Budget investimenti</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div class="lbl" style="display:flex;align-items:center;gap:2px">Budget <button type="button" class="iconbtn sm" data-info="budget" aria-label="Come si divide il budget">${ICON.info}</button></div>
     <label class="n" style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px">Totale € <input id="budget" inputmode="decimal" value="${tot ? fmt(tot, 0) : ''}" aria-label="Budget totale in euro" style="width:96px;height:34px;text-align:right;border:1px solid #b9b5aa;border-radius:4px;padding:0 8px;font-family:var(--sans)"></label></div>
     ${br.length ? pairedBars(br.map((x) => ({ label: x.o.ticker, a: x.planned, b: x.c.invested, aText: eur(x.planned, 0), bText: eur(x.c.invested, 0), note: x.delta > 0.5 ? 'mancano ' + eur(x.delta, 0) : x.delta < -0.5 ? 'oltre di ' + eur(-x.delta, 0) : 'in linea', href: '#/opportunita/' + encodeURIComponent(x.o.ticker) })), { aName: 'Previsto', bName: 'Investito' }) : '<p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p>'}
-    <p class="note">Il budget si divide in proporzione a quanto il fondo ha investito in ciascun titolo (azioni del fondo × prezzo d'ingresso). Investito = quanto hai speso finora, commissioni comprese.</p>
   </div></section>
   <section>
     <div class="chips" role="group" aria-label="Filtro">${fs.map(([k, l]) => `<a class="chip ${k === f ? 'on' : ''}" href="${qs(k, order)}">${l}</a>`).join('')}</div>
-    <div class="chips" role="group" aria-label="Ordine" style="margin:8px 0 10px"><span class="n muted" style="font-size:12px;align-self:center">Ordina per</span>${os.map(([k, l]) => `<a class="chip ${k === order ? 'on' : ''}" href="${qs(f, k)}">${l}</a>`).join('')}</div>
+    <div class="chips" role="group" aria-label="Ordine" style="margin:8px 0 6px"><span class="n muted" style="font-size:12px;align-self:center">Ordina per</span>${os.map(([k, l]) => `<a class="chip ${k === order ? 'on' : ''}" href="${qs(f, k)}">${l}</a>`).join('')}</div>
+    <div class="trend-h" style="padding:0 4px"><span class="n muted" style="font-size:12px;display:flex;align-items:center;gap:4px">Distanza dall'ingresso del fondo <button type="button" class="iconbtn sm" data-info="sconto" aria-label="Cosa indica">${ICON.info}</button></span>
+      <button type="button" class="more" id="opp-edit">${app.oppEdit ? 'Fine' : 'Modifica'}</button></div>
     <div class="card" style="padding:0">${items || '<p class="note" style="padding:12px 14px">Nessun titolo con questo filtro.</p>'}</div>
-    <p class="note" style="padding:0 6px">Lo sconto è la distanza tra il prezzo di oggi e il prezzo d'ingresso stimato del fondo: in verde quando oggi costa meno. Prezzi e dati di base da Finnhub.</p>
     <a class="btn light block" href="#/opportunita/nuovo" style="margin-top:6px">Aggiungi un titolo</a>
   </section>
 </div></div>`;
@@ -1350,6 +1355,7 @@ function viewOppDetail(tk) {
   return head + `<div class="pad wrap" style="max-width:760px">${vals}${form}</div>`;
 }
 function wireOpps(tk) {
+  const ed = $('#opp-edit'); if (ed) ed.onclick = () => { app.oppEdit = !app.oppEdit; app._keepScroll = true; render(); };
   // Togli un titolo direttamente dall'elenco, con la possibilità di annullare.
   document.querySelectorAll('[data-del]').forEach((btn) => btn.onclick = async () => {
     const t = btn.dataset.del; const o = app.state.opp.get(t); if (!o) return;
