@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.5.1';
+const VERSION = '1.5.2';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -444,6 +444,29 @@ function itTax(grossEur, whEur) {
   const mode = app.state.cfg.taxMode || 'netto';
   return mode === 'lordo' ? TAX * grossEur : mode === 'credito' ? Math.max(0, TAX * grossEur - whEur) : TAX * (grossEur - whEur);
 }
+// Euro accreditati davvero per ogni dividendo: DEGIRO cambia in euro il netto in dollari (di solito la mattina dopo,
+// a volte più dividendi insieme). Abbino ogni cambio senza titolo ai dividendi in attesa e divido gli euro in proporzione.
+function divCredits() {
+  if (app._divCred && app._divCredN === app.state.mv.size) return app._divCred;
+  const rows = [...app.state.mv.values()].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const out = new Map(); let pending = new Map(); // chiave → netto in valuta
+  for (let i = 0; i < rows.length; i++) {
+    const m = rows[i];
+    if ((m.kind === 'dividend' || m.kind === 'withholding') && m.ccy !== 'EUR') {
+      const k = m.isin + '|' + (m.valueDate || m.date); pending.set(k, (pending.get(k) || 0) + m.amount); continue;
+    }
+    if (m.kind === 'fx' && !m.isin && m.ccy !== 'EUR' && m.amount < 0 && pending.size) {
+      const eurRow = rows.find((x) => x.kind === 'fx' && !x.isin && x.ccy === 'EUR' && x.date === m.date && x.time === m.time && x.amount > 0);
+      const tot = [...pending.values()].reduce((a, v) => a + v, 0);
+      if (eurRow && Math.abs(-m.amount - tot) < 0.06 && tot > 0) {
+        for (const [k, v] of pending) out.set(k, eurRow.amount * v / tot);
+        pending = new Map();
+      }
+    }
+  }
+  app._divCred = out; app._divCredN = app.state.mv.size;
+  return out;
+}
 function divInfo(m) {
   const d = m.valueDate || m.date;
   let wh = 0;
@@ -453,7 +476,11 @@ function divInfo(m) {
   const exApprox = M.addDays(d, -10);
   let qty = 0; for (const t of app.state.tx.values()) if (t.isin === m.isin && t.date <= exApprox) qty += t.qty;
   const grossEur = m.amount / rate, whEur = wh / rate, tax = itTax(grossEur, whEur);
-  return { d, ccy: m.ccy, gross: m.amount, wh, rate, grossEur, whEur, tax, netEur: grossEur - whEur - tax, qty: qty > 0.0001 ? qty : null, perShare: qty > 0.0001 ? m.amount / qty : null };
+  // Euro arrivati davvero sul conto (dall'estratto conto) e costo del cambio rispetto al cambio BCE.
+  const credited = m.ccy === 'EUR' ? grossEur - whEur : (divCredits().get(m.isin + '|' + d) ?? null);
+  const fxCost = credited != null ? Math.max(0, grossEur - whEur - credited) : 0;
+  const netEur = (credited != null ? credited : grossEur - whEur) - tax;
+  return { d, ccy: m.ccy, gross: m.amount, wh, rate, grossEur, whEur, tax, credited, fxCost, netEur, qty: qty > 0.0001 ? qty : null, perShare: qty > 0.0001 ? m.amount / qty : null };
 }
 // Riga di una compravendita, in euro: prezzo per azione al cambio BCE, commissioni, AutoFX e plusvalenza.
 function tradeRow(t, label, sale, href) {
@@ -470,7 +497,7 @@ function divRow(m, label, href) {
   const tag = href ? 'a' : 'div';
   return `<${tag} class="row div-row" ${href ? `href="${href}"` : ''}><div class="w"><div class="t1">${esc(label)}</div>
     <div class="t2">${dShort(x.d)}${x.perShare ? ` · ${fmt(x.qty, 0)} az. × ${cur(x.perShare, x.ccy, 4)}` : ''}</div>
-    <div class="t3">lordo ${eur(x.grossEur)} · ritenuta USA −${eur(x.whEur)} · imposta Italia −${eur(x.tax)}</div></div>
+    <div class="t3">lordo ${eur(x.grossEur)} · ritenuta USA −${eur(x.whEur)} · imposta Italia −${eur(x.tax)}${x.credited != null && x.ccy !== 'EUR' ? ` · costo del cambio −${eur(x.fxCost)}<br>accreditati da DEGIRO ${eur(x.credited)}` : ''}</div></div>
     <div class="amt"><span class="up">${eur(x.netEur, 2, { signed: true })}</span><small>${cur(x.gross, x.ccy, 2, { mask: true })} lordi</small></div></${tag}>`;
 }
 
@@ -685,13 +712,13 @@ function viewDividends(p, da, a, tk) {
   const [from, to] = movesRange(p, da, a);
   const sel = all.filter((r) => r.x.d >= from && r.x.d <= to && (!tk || r.tk === tk)).sort((x, y) => x.x.d.localeCompare(y.x.d));
   const sum = (k) => sel.reduce((acc, r) => acc + r.x[k], 0);
-  const T = { gross: sum('grossEur'), wh: sum('whEur'), tax: sum('tax'), grossUsd: sel.reduce((acc, r) => acc + (r.x.ccy === 'USD' ? r.x.gross : 0), 0) };
+  const T = { gross: sum('grossEur'), wh: sum('whEur'), tax: sum('tax'), fx: sum('fxCost'), net: sum('netEur'), grossUsd: sel.reduce((acc, r) => acc + (r.x.ccy === 'USD' ? r.x.gross : 0), 0) };
   const label = p === 'tutto' ? 'dall\'inizio' : /^y\d{4}$/.test(p) ? p.slice(1) : `dal ${dShort(from)} al ${dShort(to > M.today() ? M.today() : to)}`;
   const head = `<header class="hero"><div class="top"><span class="brand">Dividendi</span>${eyeBtn()}</div>
     ${filterBar('#/dividendi', { p, da, a, t: tk }, { years, tickers })}
     <div class="stats"><div><div class="lbl" style="font-size:9.5px">Lordi</div><div class="v">${eur(T.gross)}</div><div class="s">${T.grossUsd ? cur(T.grossUsd, 'USD', 2, { mask: true }) : ''}</div></div>
     <div><div class="lbl" style="font-size:9.5px">Tasse USA + Italia</div><div class="v down">${eur(-(T.wh + T.tax))}</div><div class="s">${eur(T.wh)} + ${eur(T.tax)}</div></div>
-    <div><div class="lbl" style="font-size:9.5px">Netti</div><div class="v up">${eur(T.gross - T.wh - T.tax)}</div><div class="s">${esc(tk || 'tutti i titoli')} · ${esc(label)}</div></div></div></header>`;
+    <div><div class="lbl" style="font-size:9.5px">Netti</div><div class="v up">${eur(T.net)}</div><div class="s">${esc(tk || 'tutti i titoli')} · ${esc(label)}</div></div></div></header>`;
   if (!all.length) return head + `<div class="pad wrap"><div class="card">Nessun dividendo ancora.</div></div>`;
   // Barre per mese del periodo (fino a 24 mesi), con i dividendi attesi tratteggiati.
   const startM = (sel[0] ? sel[0].x.d : from).slice(0, 7);
@@ -706,10 +733,10 @@ function viewDividends(p, da, a, tk) {
   const bars = months.map((k) => got[k] ? `<i class="${k === top ? 'hi' : ''}" style="height:${Math.round(got[k] / max * 104)}px" title="${MESI_L[Number(k.slice(5)) - 1]} ${k.slice(0, 4)}: ${fmt(got[k])} €"></i>` : exp[k] ? `<i class="exp" style="height:${Math.round(exp[k] / max * 104)}px" title="atteso ${fmt(exp[k])} €"></i>` : '<i style="height:0"></i>').join('');
   const mlab = months.map((k, idx) => `<span>${months.length > 12 && idx % 3 ? '' : MESI[Number(k.slice(5)) - 1][0].toUpperCase() + (months.length > 12 && k.slice(5) === '01' ? "'" + k.slice(2, 4) : '')}</span>`).join('');
   // Per titolo
-  const byT = {}; for (const r of sel) { const b = (byT[r.tk] ||= { tk: r.tk, isin: r.m.isin, g: 0, wh: 0, tax: 0, usd: 0, ccy: r.x.ccy }); b.g += r.x.grossEur; b.wh += r.x.whEur; b.tax += r.x.tax; b.usd += r.x.gross; }
+  const byT = {}; for (const r of sel) { const b = (byT[r.tk] ||= { tk: r.tk, isin: r.m.isin, g: 0, wh: 0, tax: 0, fx: 0, usd: 0, ccy: r.x.ccy }); b.g += r.x.grossEur; b.wh += r.x.whEur; b.tax += r.x.tax; b.fx += r.x.fxCost; b.usd += r.x.gross; }
   const by = Object.values(byT).sort((x, y) => y.g - x.g).map((b) => {
     const open = res.positions.some((q) => q.isin === b.isin);
-    return `<a class="tr" href="${'#/dividendi?' + new URLSearchParams(Object.entries({ p, da, a, t: b.tk }).filter(([, v]) => v))}" style="grid-template-columns:1.3fr 1fr 1fr 1fr;padding:8px 0;font-size:13px;color:var(--ink)"><span><strong>${esc(b.tk)}</strong>${open ? '' : ' <span class="muted" style="font-size:11px">venduto</span>'}<span class="b" style="display:block;font-size:11px;color:var(--muted)">${cur(b.usd, b.ccy)} lordi</span></span><span class="r">${fmt(b.g)}</span><span class="r muted">−${fmt(b.wh + b.tax)}</span><span class="r" style="font-weight:600">${fmt(b.g - b.wh - b.tax)}</span></a>`;
+    return `<a class="tr" href="${'#/dividendi?' + new URLSearchParams(Object.entries({ p, da, a, t: b.tk }).filter(([, v]) => v))}" style="grid-template-columns:1.3fr 1fr 1fr 1fr;padding:8px 0;font-size:13px;color:var(--ink)"><span><strong>${esc(b.tk)}</strong>${open ? '' : ' <span class="muted" style="font-size:11px">venduto</span>'}<span class="b" style="display:block;font-size:11px;color:var(--muted)">${cur(b.usd, b.ccy)} lordi</span></span><span class="r">${fmt(b.g)}</span><span class="r muted">−${fmt(b.wh + b.tax + b.fx)}</span><span class="r" style="font-weight:600">${fmt(b.g - b.wh - b.tax - b.fx)}</span></a>`;
   }).join('');
   // Dividendo per azione nel tempo, per il titolo scelto
   const perShare = tk ? all.filter((r) => r.tk === tk && r.x.perShare).sort((x, y) => x.x.d.localeCompare(y.x.d)) : [];
@@ -728,11 +755,14 @@ function viewDividends(p, da, a, tk) {
     <div class="bars" role="img" aria-label="Dividendi lordi per mese" style="grid-template-columns:repeat(${months.length},minmax(0,1fr))">${bars}</div>
     <div class="months" style="grid-template-columns:repeat(${months.length},minmax(0,1fr))">${mlab}</div></section>
   <section class="card"><div class="lbl">Per titolo · ${esc(label)} · in euro al cambio BCE del pagamento</div>
-    <div class="tr head lbl" style="grid-template-columns:1.3fr 1fr 1fr 1fr;padding:8px 0 6px;font-size:9.5px"><span>Titolo</span><span class="r">Lordi €</span><span class="r">Tasse USA+IT €</span><span class="r">Netti €</span></div>${app.hide ? '<p class="note">Importi nascosti.</p>' : by || '<p class="note">Nessun dividendo in questo periodo.</p>'}</section>
+    <div class="tr head lbl" style="grid-template-columns:1.3fr 1fr 1fr 1fr;padding:8px 0 6px;font-size:9.5px"><span>Titolo</span><span class="r">Lordi €</span><span class="r">Tasse e cambio €</span><span class="r">Netti €</span></div>${app.hide ? '<p class="note">Importi nascosti.</p>' : by || '<p class="note">Nessun dividendo in questo periodo.</p>'}</section>
   <section class="card"><div class="lbl">Imposta italiana · ${esc(label)}</div>
-    <div class="kv"><span>Netti accreditati (dopo la ritenuta USA)</span><strong>${eur(T.gross - T.wh)}</strong></div>
+    <div class="kv"><span>Lordi al cambio BCE (base imponibile)</span><span>${eur(T.gross)}</span></div>
+    <div class="kv"><span>Ritenuta USA</span><span>−${eur(T.wh)}</span></div>
+    ${T.fx ? `<div class="kv"><span>Costo del cambio (AutoFX DEGIRO)</span><span>−${eur(T.fx)}</span></div>` : ''}
+    <div class="kv"><span>Accreditati da DEGIRO</span><strong>${eur(T.gross - T.wh - T.fx)}</strong></div>
     ${taxRows.map(([k, l]) => `<div class="kv"><span>${k === mode ? '<strong>' + l + '</strong>' : l}</span><span>${k === mode ? '<strong>' : ''}−${eur(taxOf(k))}${k === mode ? '</strong>' : ''}</span></div>`).join('')}
-    <div class="kv"><span><strong>Netto finale</strong></span><strong class="up">${eur(T.gross - T.wh - taxOf(mode))}</strong></div>
+    <div class="kv"><span><strong>Netto finale</strong></span><strong class="up">${eur(T.gross - T.wh - T.fx - taxOf(mode))}</strong></div>
     <p class="note">In grassetto il metodo scelto (Altro → Impostazioni). Si versa con il quadro RM nel modello Redditi dell'anno dopo.</p></section>
   </div><div>
   <section class="cards2">
@@ -856,13 +886,16 @@ function viewMore(sub) {
 }
 
 function viewCosts(back) {
-  const c = app.res.costs; const ys = Object.keys(c).sort().reverse();
-  const tot = ys.reduce((a, y) => ({ fees: a.fees + c[y].fees, autofx: a.autofx + c[y].autofx, connection: a.connection + c[y].connection }), { fees: 0, autofx: 0, connection: 0 });
+  const c = app.res.costs;
+  const dfx = {}; for (const m of app.state.mv.values()) if (m.kind === 'dividend') { const x = divInfo(m); dfx[x.d.slice(0, 4)] = (dfx[x.d.slice(0, 4)] || 0) + x.fxCost; }
+  const ys = [...new Set([...Object.keys(c), ...Object.keys(dfx)])].sort().reverse();
+  for (const y of ys) c[y] ||= { fees: 0, autofx: 0, connection: 0, trades: 0 };
+  const tot = ys.reduce((a, y) => ({ fees: a.fees + c[y].fees, autofx: a.autofx + c[y].autofx + (dfx[y] || 0), connection: a.connection + c[y].connection }), { fees: 0, autofx: 0, connection: 0 });
   return `<header class="hero">${back}<h1>Costi del broker</h1>
   <div class="stats"><div><div class="lbl" style="font-size:9.5px">Totale</div><div class="v">${eur(tot.fees + tot.autofx + tot.connection)}</div></div><div><div class="lbl" style="font-size:9.5px">Commissioni</div><div class="v">${eur(tot.fees)}</div></div><div><div class="lbl" style="font-size:9.5px">Cambio AutoFX</div><div class="v">${eur(tot.autofx)}</div></div></div></header>
-  <div class="pad wrap" style="max-width:760px">${ys.map((y) => { const x = c[y]; const t = x.fees + x.autofx + x.connection; return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">${y}</div><strong class="n">${eur(t)}</strong></div>
-  <div class="kv"><span>Commissioni su ${x.trades} operazioni</span><span>${eur(x.fees)}</span></div><div class="kv"><span>Cambio valuta automatico (0,25%)</span><span>${eur(x.autofx)}</span></div><div class="kv"><span>Canoni di connessione alle borse</span><span>${eur(x.connection)}</span></div></div>`; }).join('')}
-  <p class="note" style="padding:0 6px">Le commissioni d'acquisto e di vendita entrano nel calcolo delle plusvalenze, e così il cambio automatico se l'opzione in Impostazioni è attiva. I canoni di connessione no.${app.res.promo ? ` Hai ricevuto ${eur(app.res.promo)} di promozioni DEGIRO.` : ''}</p></div>`;
+  <div class="pad wrap" style="max-width:760px">${ys.map((y) => { const x = c[y]; const t = x.fees + x.autofx + x.connection + (dfx[y] || 0); return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="lbl">${y}</div><strong class="n">${eur(t)}</strong></div>
+  <div class="kv"><span>Commissioni su ${x.trades} operazioni</span><span>${eur(x.fees)}</span></div><div class="kv"><span>Cambio valuta automatico (0,25%)</span><span>${eur(x.autofx)}</span></div>${dfx[y] ? `<div class="kv"><span>Cambio sui dividendi</span><span>${eur(dfx[y])}</span></div>` : ''}<div class="kv"><span>Canoni di connessione alle borse</span><span>${eur(x.connection)}</span></div></div>`; }).join('')}
+  <p class="note" style="padding:0 6px">Le commissioni d'acquisto e di vendita entrano nel calcolo delle plusvalenze, e così il cambio automatico se l'opzione in Impostazioni è attiva. Il cambio sui dividendi e i canoni di connessione no: le tasse sui dividendi si calcolano sul lordo, senza dedurre costi.${app.res.promo ? ` Hai ricevuto ${eur(app.res.promo)} di promozioni DEGIRO.` : ''}</p></div>`;
 }
 
 function viewTax(back) {
