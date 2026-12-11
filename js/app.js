@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 window.__tp = app;
 
@@ -474,6 +474,19 @@ function divRow(m, label, href) {
     <div class="amt"><span class="up">${eur(x.netEur, 2, { signed: true })}</span><small>${cur(x.gross, x.ccy, 2, { mask: true })} lordi</small></div></${tag}>`;
 }
 
+// Dividendi netti incassati dalle azioni dei lotti indicati (quelle possedute alla data di stacco di ogni pagamento).
+function lotsDividends(isin, lots) {
+  let net = 0, n = 0;
+  for (const m of app.state.mv.values()) {
+    if (m.kind !== 'dividend' || m.isin !== isin) continue;
+    const x = divInfo(m); if (!x.qty) continue;
+    const ex = M.addDays(x.d, -10);
+    const sh = lots.filter((l) => l.date <= ex).reduce((a, l) => a + l.qty, 0);
+    if (sh > 0) { net += x.netEur / x.qty * sh; n++; }
+  }
+  return { net, n };
+}
+
 // ---------- Titolo ----------
 function viewTitle(isin) {
   const res = app.res, v = app.val;
@@ -618,7 +631,16 @@ function wireTitle(isin) {
       <div class="kv"><span>Compensata con le perdite</span><span>${eur(s.minusUsed, 2, { mask: false })}</span></div>
       <div class="kv"><span>Imposta 26% stimata</span><strong>${eur(s.tax, 2, { mask: false })}</strong></div>
       ${!s.includeAutofx && s.autofx ? `<div class="kv"><span>Cambio AutoFX 0,25%</span><span>−${eur(s.autofx, 2, { mask: false })}</span></div>` : ''}
-      <div class="kv"><span><strong>Guadagno netto in tasca</strong></span><strong class="${cls(s.net)}" style="font-size:16px">${eur(s.net, 2, { signed: true, mask: false })}</strong></div>
+      <div class="kv"><span><strong>Guadagno netto dalla vendita</strong></span><strong class="${cls(s.net)}" style="font-size:16px">${eur(s.net, 2, { signed: true, mask: false })}</strong></div>
+      ${(() => { // Dividendi incassati dalle azioni che vendi: non cambiano le tasse sulla vendita, ma fanno parte del guadagno.
+        const dv = lotsDividends(r.isin, s.used);
+        if (!dv.n) return '';
+        const tot = s.net + dv.net; const cost = s.cost;
+        const first = s.used.map((u) => u.date).sort()[0]; const yrs = Math.max(1 / 12, (new Date(M.today()) - new Date(first)) / (365 * 86400000));
+        const ann = cost > 0 && tot > -cost ? Math.pow(1 + tot / cost, 1 / yrs) - 1 : null;
+        return `<div class="kv"><span>Dividendi netti già incassati da queste azioni <small class="muted" style="display:block;font-size:11px">${dv.n === 1 ? "1 pagamento" : dv.n + " pagamenti"}, dopo ritenuta USA e imposta italiana</small></span><span class="up">${eur(dv.net, 2, { signed: true, mask: false })}</span></div>
+        <div class="kv"><span><strong>Guadagno complessivo</strong><small class="muted" style="display:block;font-size:11px">vendita + dividendi${ann != null && yrs >= 1 ? ` · ${pct(ann, 1)} annuo` : ''}${cost > 0 ? ` · ${pct(tot / cost, 1)} sul costo` : ''}</small></span><strong class="${cls(tot)}" style="font-size:16px">${eur(tot, 2, { signed: true, mask: false })}</strong></div>`;
+      })()}
       <p class="note">Senza minus pagheresti ${eur(s.taxNoMinus, 2, { mask: false })} di imposta. Lotti venduti: ${s.used.map((u) => `${fmt(u.qty, 0)} del ${dShort(u.date)}`).join(', ') || 'nessuno'}.</p>
       ${exWarn}
       <div class="order"><div class="lbl">Ordine da inserire su DEGIRO</div>
