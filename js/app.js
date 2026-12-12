@@ -1,5 +1,5 @@
 // app.js — The Portfolio: interfaccia.
-import { Store, readLedgerMeta } from './store.js';
+import { Store, readLedgerMeta, decryptJSON } from './store.js';
 import { Sync, ledgerSyncConfig } from './sync.js';
 import { parseTransactions, parseAccount, parseCSV, detectKind } from './degiro.js';
 import { compute, valuate, simulateSale, TAX } from './engine.js';
@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -279,6 +279,78 @@ function recompute() {
   app.val = valuate(app.res, quotes, (c) => M.fxNow(c) || 1, (c) => M.fxPrev(c));
   app.cash = cashNow();
   app.histCache = null;
+  feedSoon();
+}
+
+// ---------- Collegamento con The Ledger ----------
+// The Portfolio pubblica, cifrati nel proprio archivio, i dati che servono al bilancio di The Ledger:
+// - «feed:ledger»: dividendi e ritenute, vendite con plus/minusvalenza (LIFO), costi del broker, interessi, versamenti;
+// - «val:AAAA-MM-GG»: valore di mercato dei titoli, costo e liquidità sul conto, uno al giorno (solo con tutti i prezzi aggiornati).
+// The Ledger li legge e basta: qui non cambia nulla del funzionamento di The Portfolio.
+let feedTimer;
+function feedSoon() { clearTimeout(feedTimer); feedTimer = setTimeout(() => writeLedgerFeed().catch(() => {}), 1200); }
+const c2 = (x) => Math.round((Number(x) || 0) * 100) / 100;
+function eurOfMv(m) { const d = m.valueDate || m.date; return m.ccy === 'EUR' || !m.ccy ? m.amount : m.amount / (M.fx(m.ccy, d) || M.fxLatest(m.ccy) || 1); }
+function ledgerFeed() {
+  const ev = [];
+  for (const m of app.state.mv.values()) {
+    const d = m.valueDate || m.date;
+    if (m.kind === 'dividend') { const x = divInfo(m); ev.push({ d, k: 'div', isin: m.isin, n: m.product, gross: c2(x.grossEur), wh: c2(x.whEur), fx: c2(x.fxCost) }); }
+    else if (m.kind === 'connection') ev.push({ d: m.date, k: 'fee', n: 'Costi di connessione DEGIRO', amt: c2(-eurOfMv(m)) });
+    else if (m.kind === 'interest' || m.kind === 'promo') ev.push({ d: m.date, k: 'int', n: m.kind === 'promo' ? 'Promozione DEGIRO' : 'Interessi DEGIRO', amt: c2(eurOfMv(m)) });
+    else if (m.kind === 'deposit' || m.kind === 'withdrawal') ev.push({ d: m.date, k: 'dep', amt: c2(eurOfMv(m)) });
+  }
+  for (const y of Object.keys(app.res.realized)) for (const x of app.res.realized[y].items) ev.push({ d: x.date, k: 'sale', isin: x.isin, n: x.name, qty: x.qty, pl: c2(x.pl) });
+  if (app.state.cfg.includeAutofx === false) for (const t of app.state.tx.values()) if (t.autofx) ev.push({ d: t.date, k: 'fee', n: 'Costo del cambio (AutoFX)', amt: c2(-t.autofx) });
+  ev.sort((a, b) => a.d.localeCompare(b.d) || a.k.localeCompare(b.k) || String(a.isin || '').localeCompare(String(b.isin || '')));
+  return ev;
+}
+// Chiusura definitiva di un titolo: se l'ultimo prezzo è di un giorno già passato è la chiusura di quel giorno;
+// se è di oggi (borsa aperta o appena chiusa) si usa la chiusura del giorno di borsa precedente.
+function prevBusinessDay(d) { let x = M.addDays(d, -1); for (let i = 0; i < 4; i++) { const w = new Date(x + 'T12:00:00Z').getUTCDay(); if (w !== 0 && w !== 6) break; x = M.addDays(x, -1); } return x; }
+function closingSnapshot() {
+  const today = M.today(), q = M.getQuotes();
+  const closes = [];
+  for (const p of app.res.positions) {
+    const x = p.ticker && q[p.ticker];
+    if (!x || !x.price) return null; // manca un prezzo: niente valutazione
+    const qd = x.t ? new Date(x.t).toISOString().slice(0, 10) : today;
+    if (qd < today) closes.push({ isin: p.isin, d: qd, price: x.price });
+    else if (x.prevClose) closes.push({ isin: p.isin, d: prevBusinessDay(qd), price: x.prevClose });
+    else return null;
+  }
+  if (!closes.length) return null;
+  const d = closes.map((c) => c.d).sort().pop();
+  // Posizioni, costo e liquidità alla data della chiusura (esclusi acquisti, vendite e movimenti successivi).
+  const st = app.state;
+  const res = compute({ trades: [...st.tx.values()].filter((t) => t.date <= d), cash: [...st.mv.values()].filter((m) => (m.valueDate || m.date) <= d) },
+    { fx: M.fx, realizedOverride: st.cfg.realizedOverride || {}, includeAutofx: st.cfg.includeAutofx !== false });
+  const rate = (ccy) => (ccy === 'EUR' || !ccy ? 1 : M.fx(ccy, d) || M.fxLatest(ccy) || 1);
+  let sec = 0, cost = 0;
+  for (const p of res.positions) {
+    const c = closes.find((x) => x.isin === p.isin);
+    if (!c) return null;
+    sec += p.qty * c.price / rate(p.ccy); cost += p.costEur;
+  }
+  const bal = {};
+  for (const m of st.mv.values()) { if (m.kind === 'sweep' || !m.ccy || !m.amount || m.date > d) continue; bal[m.ccy] = (bal[m.ccy] || 0) + m.amount; }
+  let cash = 0; for (const [c, v] of Object.entries(bal)) cash += v / rate(c);
+  return { d, sec: c2(sec), cost: c2(cost), cash: c2(Math.abs(cash) < 0.005 ? 0 : cash) };
+}
+async function writeLedgerFeed() {
+  if (!app.store.key || !app.res || !app.state) return;
+  let wrote = false;
+  const events = ledgerFeed();
+  const sig = JSON.stringify(events);
+  if (app._feedSig === undefined) { try { const r = await app.store.rawGet('feed:ledger'); app._feedSig = r && !r.deleted ? JSON.stringify((await decryptJSON(app.store.key, r.iv, r.ct)).events) : null; } catch { app._feedSig = null; } }
+  if (sig !== app._feedSig) { await app.store.put('feed:ledger', { v: 1, at: Date.now(), events }); app._feedSig = sig; wrote = true; }
+  // Valutazione a fine giornata: prezzi di chiusura dell'ultimo giorno di borsa concluso, mai quelli della giornata in corso.
+  const snap = app.quotesFresh ? closingSnapshot() : null;
+  if (snap) {
+    const ssig = JSON.stringify(snap);
+    if (ssig !== app._valSig) { await app.store.put('val:' + snap.d, { ...snap, at: Date.now() }); app._valSig = ssig; wrote = true; }
+  }
+  if (wrote) syncSoon();
 }
 
 // Aggiorna cambi, quotazioni, dividendi annunciati e, se configurata, la sincronizzazione.
@@ -300,6 +372,7 @@ async function refreshAll(manual) {
     const syms = app.res.positions.map((p) => p.ticker).filter(Boolean);
     await M.updateLiveFx(['USD']).catch(() => {});
     const r = await M.updateQuotes(syms);
+    if (r.ok) app.quotesFresh = true;
     if (!r.ok && manual) toast('Per i prezzi aggiornati serve la chiave Finnhub (Altro → Impostazioni).', 4000);
     app.lastUpdate = Date.now();
     recompute(); render();

@@ -35,6 +35,10 @@ Inseriscile in Altro → Impostazioni: si salvano cifrate nel tuo archivio e, co
 
 Gli aggiornamenti successivi sono semplici: scarichi di nuovo i due CSV (anche solo le ultime settimane) e li importi. I movimenti già presenti vengono saltati.
 
+## Collegamento con The Ledger
+
+The Portfolio pubblica nel proprio archivio cifrato i dati che servono al bilancio di The Ledger: dividendi e ritenute, vendite con plus/minusvalenza, costi del broker, versamenti e, una volta al giorno, il valore dei titoli ai prezzi di chiusura dell'ultimo giorno di borsa concluso. The Ledger li legge (dallo stesso dispositivo o dal database) e li mette nel conto economico e nella riserva di valutazione.
+
 ## Come calcola
 
 - **LIFO** per titolo (regime dichiarativo). Costo = controvalore al cambio BCE del giorno + commissione d'acquisto. Ricavo = controvalore al cambio BCE − commissione di vendita. Il cambio automatico (AutoFX) e i canoni non entrano nel calcolo fiscale, come nel rendiconto DEGIRO. Sui file di DEGIRO 2024 e 2025 il risultato torna al centesimo.
