@@ -11,6 +11,8 @@ Il tuo portafoglio DEGIRO: posizioni, P/L con LIFO e commissioni, dividendi, min
 
 Deve stare sullo stesso indirizzo di The Ledger (marcodalmas.github.io): è così che riconosce il suo archivio e la sua password.
 
+Se cambi la password in The Ledger, apri The Portfolio: in Altro → Password dell'archivio (o direttamente alla schermata di sblocco, inserendo la nuova password) ti chiede anche quella di prima e ricifra l'archivio con la nuova. Gli altri dispositivi la chiederanno alla prima sincronizzazione.
+
 ## 2. Sincronizzazione tra iPhone e Mac
 
 Nel progetto Supabase di The Ledger: SQL Editor → New query → incolla il contenuto di **supabase.sql** → Run. Crea la tabella `portfolio_records`, separata da quella di The Ledger. Sul server vanno solo dati cifrati.

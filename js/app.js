@@ -8,8 +8,19 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.6.2';
+const VERSION = '1.7.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
+// Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
+// è stata cambiata su un altro dispositivo si chiede quella nuova.
+const runSyncRaw = app.sync.run.bind(app.sync);
+app.syncCount = 0;
+app.sync.run = async (store) => {
+  if (app.rekeying) return { pulled: 0, pushed: 0 };
+  app.syncCount++;
+  try { return await runSyncRaw(store); }
+  catch (e) { if (e.code === 'rekeyed' && app.store.key) renderRekey(e.rmeta, app.store.key); throw e; }
+  finally { app.syncCount--; }
+};
 window.__tp = app;
 
 // ---------- Utilità ----------
@@ -126,7 +137,113 @@ function renderLock() {
   <button class="btn block">Sblocca</button><div class="err" id="err"></div></form>`);
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
-    try { await app.store.unlock($('#pw').value); await enter(); } catch (er) { $('#err').textContent = er.message; }
+    const pw = $('#pw').value;
+    try { await app.store.unlock(pw); await enter(); }
+    catch (er) {
+      try {
+        const lm = await app.store.getMeta();
+        // 1) Password di The Portfolio cambiata su un altro dispositivo
+        if (app.sync.configured && app.sync.loggedIn) {
+          const rm = await app.sync.remoteMeta();
+          if (rm && lm && rm.salt !== lm.salt && (rm.prev || []).includes(lm.salt)) { await app.store.keyFor(rm, pw); renderRekey(rm, null, pw); return; }
+        }
+        // 2) Password di The Ledger cambiata: The Portfolio va allineato
+        const led = await ledgerMetaAny();
+        if (led && lm && led.salt !== lm.salt && (led.prev || []).includes(lm.salt)) { await app.store.keyFor(led, pw); renderAlign(led, pw); return; }
+      } catch {}
+      $('#err').textContent = er.message;
+    }
+  };
+}
+
+// ---------- Cambio password ----------
+// Parametri dell'archivio di The Ledger: dal database se collegato (più aggiornati), altrimenti da questo dispositivo.
+async function ledgerMetaAny() {
+  let m = null;
+  if (app.sync.configured && app.sync.loggedIn) { try { m = await app.sync.ledgerMeta(); } catch {} }
+  return m || (await readLedgerMeta());
+}
+const pwErr = (ex) => (ex && ex.message && ex.message.startsWith('Password errata') ? 'La password non è corretta.' : (ex && ex.message) || String(ex));
+
+// Ricifra l'archivio e lo carica sul database in un'unica richiesta; se qualcosa non va, non cambia nulla.
+async function doRekey(oldPw, newPw, given) {
+  clearTimeout(syncTimer); app.rekeying = true;
+  while (app.syncCount > 0) await new Promise((r) => setTimeout(r, 200));
+  try {
+    const online = app.sync.configured && app.sync.loggedIn;
+    if (online) { try { await runSyncRaw(app.store); } catch (ex) { if (ex.code !== 'rekeyed') throw new Error('Prima del cambio devo allineare il database, ma non ci riesco: ' + syncMsg(ex) + ' Riprova quando sei connesso.'); throw ex; } }
+    const p = await app.store.prepareRekey(oldPw, newPw, given);
+    if (online) { try { await app.sync.pushRekey(p.records, p.meta); } catch (ex) { throw new Error('Cambio non riuscito, la password resta quella di prima. ' + syncMsg(ex)); } }
+    await app.store.commitRekey(p, !online);
+    return online;
+  } finally { app.rekeying = false; }
+}
+
+async function renderChangePw() {
+  const pm = await app.store.getMeta(), led = await ledgerMetaAny();
+  const shared = led && pm && led.salt === pm.salt;
+  const align = led && pm && led.salt !== pm.salt && (led.prev || []).includes(pm.salt);
+  if (shared) {
+    gate(`<h1>Cambia password</h1><div class="card stack"><p>The Portfolio usa la stessa password di The Ledger. Cambiala in The Ledger (Altro → Sicurezza → Cambia password), poi torna qui: The Portfolio ti proporrà di allinearsi alla nuova password.</p>
+      <button class="btn block" id="back">Torna all'app</button></div>`);
+    $('#back').onclick = () => enter();
+    return;
+  }
+  if (align) return renderAlign(led, '', true);
+  gate(`<h1>Cambia password</h1><form class="card stack" id="f">
+    <p class="note">La password cifra tutto l'archivio: qui, sugli altri dispositivi e nel database. Gli altri dispositivi la chiederanno alla prima sincronizzazione. Se la dimentichi i dati non si possono recuperare: conviene salvare prima un backup.</p>
+    <label class="field">Password attuale<input type="password" id="a" autocomplete="current-password" required></label>
+    <label class="field">Nuova password (almeno 8 caratteri)<input type="password" id="b" autocomplete="new-password" required></label>
+    <label class="field">Ripeti la nuova password<input type="password" id="c" autocomplete="new-password" required></label>
+    <button class="btn block" id="go">Cambia password</button><button type="button" class="btn light block" id="back">Annulla</button><div class="err" id="err"></div></form>`);
+  $('#back').onclick = () => enter();
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault(); const a = $('#a').value, b = $('#b').value, c = $('#c').value, er = $('#err'); er.textContent = '';
+    if (b.length < 8) return (er.textContent = 'La nuova password deve avere almeno 8 caratteri.');
+    if (b !== c) return (er.textContent = 'Le due nuove password non coincidono.');
+    if (a === b) return (er.textContent = 'La nuova password è uguale a quella attuale.');
+    $('#go').disabled = true; $('#go').textContent = 'Cambio in corso…';
+    try { const online = await doRekey(a, b); await enter(); toast(online ? 'Password cambiata. Gli altri dispositivi la chiederanno alla prossima apertura. Salva un nuovo backup.' : 'Password cambiata. Salva un nuovo backup.', 6000); }
+    catch (ex) { er.textContent = pwErr(ex); $('#go').disabled = false; $('#go').textContent = 'Cambia password'; }
+  };
+}
+
+// La password di The Ledger è cambiata: The Portfolio passa alla stessa password.
+function renderAlign(led, typed = '', fromSettings = false) {
+  gate(`<h1>Allinea la password</h1><form class="card stack" id="f">
+    <p>La password di The Ledger è cambiata. Per usare la stessa password anche in The Portfolio inserisci quella nuova e quella di prima: l'archivio verrà ricifrato e gli altri dispositivi la chiederanno alla prima sincronizzazione.</p>
+    <label class="field">Nuova password (quella di The Ledger)<input type="password" id="b" autocomplete="current-password" value="${esc(typed)}" required></label>
+    <label class="field">Password di prima<input type="password" id="a" autocomplete="off" required></label>
+    <button class="btn block" id="go">Allinea</button>${fromSettings ? '<button type="button" class="btn light block" id="back">Annulla</button>' : ''}<div class="err" id="err"></div></form>`);
+  if ($('#back')) $('#back').onclick = () => enter();
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault(); const er = $('#err'); er.textContent = '';
+    let key; try { key = await app.store.keyFor(led, $('#b').value); } catch { er.textContent = 'La nuova password non corrisponde a quella di The Ledger.'; return; }
+    $('#go').disabled = true; $('#go').textContent = 'Allineo…';
+    try { await doRekey($('#a').value, null, { meta: led, key }); await enter(); toast('Password allineata a The Ledger. Salva un nuovo backup.', 5000); }
+    catch (ex) { er.textContent = ex.message && ex.message.startsWith('Password errata') ? 'La password di prima non è corretta.' : pwErr(ex); $('#go').disabled = false; $('#go').textContent = 'Allinea'; }
+  };
+}
+
+// La password di The Portfolio è stata cambiata su un altro dispositivo: chiede la nuova e aggiorna la copia locale.
+function renderRekey(rmeta, oldKey, typed = '') {
+  gate(`<h1>Nuova password</h1><form class="card stack" id="f">
+    <p>La password dell'archivio è stata cambiata su un altro dispositivo. Inserisci la nuova password per aggiornare anche questo.</p>
+    <label class="field">Nuova password<input type="password" id="np" autocomplete="current-password" value="${esc(typed)}" required></label>
+    ${oldKey ? '' : '<label class="field">Password di prima<input type="password" id="op" autocomplete="off"></label><p class="note">Serve per conservare le modifiche fatte qui e non ancora sincronizzate. Se non la ricordi lascia vuoto: i dati verranno riscaricati dal database.</p>'}
+    <button class="btn block">Aggiorna</button><div class="err" id="err"></div></form>`);
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault(); const er = $('#err'); er.textContent = '';
+    try {
+      let k = oldKey;
+      if (!k) {
+        const op = $('#op').value;
+        if (op) { try { k = await app.store.keyFor(await app.store.getMeta(), op); } catch { throw new Error('La password di prima non è corretta.'); } }
+        else { const n = (await app.store.counts()).dirty; if (n && !confirm(`${n} modifiche fatte su questo dispositivo non sono ancora sincronizzate e andranno perse. Continuare?`)) return; }
+      }
+      try { await app.store.adoptRekey(rmeta, $('#np').value, k); } catch { throw new Error('La nuova password non è corretta.'); }
+      app.sync.resetCursor(); await enter(); toast('Archivio aggiornato con la nuova password');
+    } catch (ex) { er.textContent = ex.message; }
   };
 }
 
@@ -895,6 +1012,7 @@ function viewMore(sub) {
   <div class="sp"></div>
   <div class="card list" style="padding:0 14px">
     <div class="row"><div class="w"><div class="t1">Backup cifrato</div><div class="t2">File da salvare su iCloud Drive</div></div><button class="btn light" id="bk">Salva</button></div>
+    <div class="row"><div class="w"><div class="t1">Password dell'archivio</div><div class="t2">La stessa di The Ledger, se l'archivio è condiviso</div></div><button class="btn light" id="chpw">Cambia</button></div>
     <div class="row"><div class="w"><div class="t1">Blocca l'app</div><div class="t2">Serve la password per riaprirla</div></div><button class="btn light" id="lock">Blocca</button></div>
   </div>
   <p class="note" style="text-align:center;margin-top:18px">The Portfolio ${VERSION} · i tuoi dati, il tuo codice<br>
@@ -1006,6 +1124,7 @@ function wireMore(sub) {
       location.reload();
     };
     $('#lock').onclick = () => { app.store.lock(); app.state = null; renderLock(); };
+    $('#chpw').onclick = () => renderChangePw();
   }
 }
 
