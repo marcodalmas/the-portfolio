@@ -6,9 +6,9 @@ import { compute, valuate, simulateSale, TAX } from './engine.js';
 import * as M from './market.js';
 import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
-import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
+import { lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE } from './charts.js';
 
-const VERSION = '1.8.1';
+const VERSION = '1.9.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -69,6 +69,7 @@ const ICON = {
   eye: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   eyeOff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>',
   refresh: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>',
+  edit: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>',
   filter: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
   back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
 };
@@ -498,6 +499,7 @@ function render() {
   else if (parts[0] === 'opportunita') { active = '#/opportunita'; html = parts[1] ? viewOppDetail(decodeURIComponent(parts[1])) : viewOpps(params.get('f') || 'tutte', params.get('o') || 'sconto'); }
   else if (parts[0] === 'dividendi') { active = '#/dividendi'; html = viewDividends(params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'y' + thisYear()), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
   else if (parts[0] === 'movimenti') { active = '#/movimenti'; html = viewMoves(params.get('f') || 'tutti', params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'tutto'), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
+  else if (parts[0] === 'grafici') { active = '#/altro'; html = parts[1] ? viewCbEdit(decodeURIComponent(parts[1])) : viewCharts(); }
   else { active = '#/altro'; html = viewMore(parts[1] || ''); }
   const scroll = window.scrollY;
   if (app._sec !== parts[0]) { app._sec = parts[0]; app.filtOpen = null; }
@@ -505,6 +507,8 @@ function render() {
   wire();
   if (parts[0] === 't') wireTitle(decodeURIComponent(parts[1]));
   if (parts[0] === 'altro') wireMore(parts[1] || '');
+  if (parts[0] === 'grafici') wireCharts2(parts[1] ? decodeURIComponent(parts[1]) : '');
+  else app.cbDraft = null;
   wireFilters();
   if (parts[0] === 'opportunita') wireOpps(parts[1] ? decodeURIComponent(parts[1]) : null);
   if (app._keepScroll) window.scrollTo(0, scroll); app._keepScroll = false;
@@ -1092,6 +1096,7 @@ function viewMore(sub) {
   return `<header class="hero"><div class="top"><span class="brand">Altro</span>${eyeBtn()}</div></header>
   <div class="pad wrap" style="max-width:760px"><div class="card list" style="padding:0 14px">
     <a href="#/altro/importa"><div class="w"><div class="t1">Importa file</div><div class="t2">Transazioni ed estratto conto DEGIRO, lista delle opportunità · ${esc(lastImportText())}</div></div><span aria-hidden="true">›</span></a>
+    <a href="#/grafici"><div class="w"><div class="t1">Grafici</div><div class="t2">Costruisci i tuoi grafici su portafoglio e singoli titoli${app.state.chart.size ? ' · ' + app.state.chart.size + ' salvati' : ''}</div></div><span aria-hidden="true">›</span></a>
     <a href="#/altro/fisco"><div class="w"><div class="t1">Fisco e minus</div><div class="t2">Risultato per anno, minus con scadenza, imposte stimate</div></div><span aria-hidden="true">›</span></a>
     <a href="#/altro/costi"><div class="w"><div class="t1">Costi del broker</div><div class="t2">Commissioni, cambio automatico, canoni</div></div><span aria-hidden="true">›</span></a>
     <a href="#/altro/impostazioni"><div class="w"><div class="t1">Impostazioni</div><div class="t2">${k.finnhub ? 'Prezzi attivi' : 'Manca la chiave per i prezzi'} · ${k.alphavantage ? 'dividendi attivi' : 'manca la chiave per i dividendi'} · sincronizzazione</div></div><span aria-hidden="true">›</span></a>
@@ -1392,6 +1397,7 @@ function openFull(kind, arg) {
     const w = window.innerWidth - 32, h = Math.max(200, window.innerHeight - 190);
     let body = '';
     if (kind === 'trend') { const key = app.period || '1A'; const T = trendData(key); body = `<div class="full-h"><strong>Andamento</strong><button type="button" class="iconbtn full-x" aria-label="Chiudi">✕</button></div>${periodChips(key)}${T ? trendChart(T, w, h) : ''}`; }
+    else if (kind === 'cb') { const sp = arg === '__draft' ? app.cbDraft : app.state.chart.get(arg); if (sp) body = `<div class="full-h"><strong>${esc(sp.name || cbAutoName(sp))}</strong><button type="button" class="iconbtn full-x" aria-label="Chiudi">✕</button></div>${cbChart(sp, w, h)}`; }
     else if (kind === 'price') { body = `<div class="full-h"><strong>${esc(secInfo(arg).ticker || '')} · prezzo</strong><button type="button" class="iconbtn full-x" aria-label="Chiudi">✕</button></div>${priceChartSvg(arg, w, h)}`; }
     d.innerHTML = body;
     d.querySelector('.full-x').onclick = closeFull;
@@ -1408,6 +1414,384 @@ function closeFull() {
   app._keepScroll = true; render();
 }
 
+// ---------- Grafici a scelta ----------
+// Ogni grafico salvato è un record cifrato «chart:<id>» con le scelte fatte: dati, titoli, periodo, raggruppamento, tipo.
+// I numeri si ricalcolano ogni volta dai movimenti e dai prezzi, quindi restano sempre aggiornati.
+const CB_TYPES = { line: 'Linee', area: 'Aree', bar: 'Barre', stack: 'Barre impilate', donut: 'Ciambella', hbar: 'Barre orizzontali' };
+const CB_GROUPS = [['auto', 'Automatico'], ['w', 'Settimana'], ['m', 'Mese'], ['q', 'Trimestre'], ['y', 'Anno']];
+const CB_METRICS = [
+  { g: 'Portafoglio', k: 'p.total', l: 'Valore del conto', kind: 'level', u: 'eur', types: ['area', 'line', 'bar'] },
+  { g: 'Portafoglio', k: 'p.split', l: 'Titoli e liquidità', kind: 'level', u: 'eur', types: ['stack', 'line'] },
+  { g: 'Portafoglio', k: 'p.vsdep', l: 'Conto e capitale versato', kind: 'level', u: 'eur', types: ['line', 'area'] },
+  { g: 'Portafoglio', k: 'p.gain', l: 'Guadagno complessivo (conto − versati)', kind: 'level', u: 'eur', types: ['line', 'area', 'bar'] },
+  { g: 'Portafoglio', k: 'p.idx', l: 'Rendimento base 100 e S&P 500', kind: 'level', u: 'idx', types: ['line'] },
+  { g: 'Portafoglio', k: 'p.div', l: 'Dividendi netti', kind: 'flow', u: 'eur', types: ['bar', 'line'] },
+  { g: 'Portafoglio', k: 'p.divsplit', l: 'Dividendi lordi: netto, tasse e cambio', kind: 'flow', u: 'eur', types: ['stack', 'bar'] },
+  { g: 'Portafoglio', k: 'p.dep', l: 'Versamenti', kind: 'flow', u: 'eur', types: ['bar', 'line'] },
+  { g: 'Portafoglio', k: 'p.trades', l: 'Acquisti e vendite', kind: 'flow', u: 'eur', types: ['bar', 'stack'] },
+  { g: 'Portafoglio', k: 'p.real', l: 'Plus e minus realizzate', kind: 'flow', u: 'eur', types: ['bar', 'line'] },
+  { g: 'Portafoglio', k: 'p.costs', l: 'Costi del broker', kind: 'flow', u: 'eur', types: ['stack', 'bar', 'line'] },
+  { g: 'Singoli titoli', k: 't.px', l: 'Prezzo in valuta, con acquisti e vendite', kind: 'level', u: 'local', types: ['line'], t: 1 },
+  { g: 'Singoli titoli', k: 't.pxe', l: 'Prezzo in euro', kind: 'level', u: 'eurp', types: ['line'], t: 1 },
+  { g: 'Singoli titoli', k: 't.idx', l: 'Prezzo base 100 (confronto tra titoli)', kind: 'level', u: 'idx', types: ['line'], t: 1, bench: 1 },
+  { g: 'Singoli titoli', k: 't.val', l: 'Valore della posizione', kind: 'level', u: 'eur', types: ['line', 'area', 'stack'], t: 1 },
+  { g: 'Singoli titoli', k: 't.cost', l: 'Costo LIFO della posizione', kind: 'level', u: 'eur', types: ['line', 'stack'], t: 1 },
+  { g: 'Singoli titoli', k: 't.pl', l: 'Guadagno latente', kind: 'level', u: 'eur', types: ['line', 'bar'], t: 1 },
+  { g: 'Singoli titoli', k: 't.plp', l: 'Guadagno latente %', kind: 'level', u: 'pct', types: ['line'], t: 1 },
+  { g: 'Singoli titoli', k: 't.w', l: 'Peso nel portafoglio', kind: 'level', u: 'pct', types: ['line', 'stack'], t: 1 },
+  { g: 'Singoli titoli', k: 't.qty', l: 'Azioni possedute', kind: 'level', u: 'qty', types: ['line', 'bar'], t: 1 },
+  { g: 'Singoli titoli', k: 't.gap', l: 'Distanza dall\'ingresso del fondo', kind: 'level', u: 'pct', types: ['line'], t: 1 },
+  { g: 'Singoli titoli', k: 't.div', l: 'Dividendi netti', kind: 'flow', u: 'eur', types: ['bar', 'stack', 'line'], t: 1 },
+  { g: 'Singoli titoli', k: 't.dps', l: 'Dividendo per azione (in valuta)', kind: 'flow', u: 'local4', types: ['bar', 'line'], t: 1 },
+  { g: 'Singoli titoli', k: 't.net', l: 'Investito netto (acquisti − vendite)', kind: 'flow', u: 'eur', types: ['bar', 'stack', 'line'], t: 1 },
+  { g: 'Singoli titoli', k: 't.real', l: 'Plus e minus realizzate', kind: 'flow', u: 'eur', types: ['bar', 'stack', 'line'], t: 1 },
+  { g: 'Composizione', k: 'c.w', l: 'Peso dei titoli a fine periodo', kind: 'comp', u: 'eur', types: ['donut', 'hbar'] },
+  { g: 'Composizione', k: 'c.sec', l: 'Peso per settore (oggi)', kind: 'comp', u: 'eur', types: ['donut', 'hbar'], noPeriod: 1 },
+  { g: 'Composizione', k: 'c.div', l: 'Dividendi netti per titolo', kind: 'comp', u: 'eur', types: ['donut', 'hbar'] },
+  { g: 'Composizione', k: 'c.pl', l: 'Guadagno latente per titolo a fine periodo', kind: 'comp', u: 'eur', types: ['hbar'], neg: 1 },
+  { g: 'Composizione', k: 'c.real', l: 'Plus e minus realizzate per titolo', kind: 'comp', u: 'eur', types: ['hbar'], neg: 1 },
+  { g: 'Composizione', k: 'c.costs', l: 'Costi del broker per tipo', kind: 'comp', u: 'eur', types: ['donut', 'hbar'] },
+];
+const CB_PRESETS = [
+  { name: 'I miei titoli a confronto con l\'S&P 500', m: 't.idx', isins: null, bench: true, p: '1a', g: 'auto', type: 'line' },
+  { name: 'Valore di ogni titolo nel tempo', m: 't.val', isins: null, p: 'tutto', g: 'm', type: 'stack' },
+  { name: 'Dividendi netti per titolo, per trimestre', m: 't.div', isins: null, p: 'tutto', g: 'q', type: 'stack' },
+  { name: 'Dove vanno i dividendi: netto, tasse e cambio', m: 'p.divsplit', p: 'tutto', g: 'y', type: 'stack' },
+  { name: 'Peso per settore', m: 'c.sec', p: 'tutto', g: 'auto', type: 'donut' },
+  { name: 'Rendimento del portafoglio e S&P 500', m: 'p.idx', p: 'tutto', g: 'auto', type: 'line' },
+];
+const cbMetric = (k) => CB_METRICS.find((x) => x.k === k) || CB_METRICS[0];
+const CB_GRAY = '#9a978f';
+// Tutti i titoli comprati almeno una volta: prima quelli in portafoglio.
+function cbTitles() {
+  const held = new Set(app.res.positions.map((p) => p.isin));
+  const ccy = {}; for (const t of app.state.tx.values()) ccy[t.isin] = t.ccy;
+  return [...new Set([...app.state.tx.values()].map((t) => t.isin))].map((isin) => ({ isin, tk: tickerOfIsin(isin), held: held.has(isin), ccy: ccy[isin] || 'EUR' }))
+    .filter((x) => !app.res.secs.get(x.isin) || app.res.secs.get(x.isin).buys.length || x.held)
+    .sort((a, b) => (b.held - a.held) || a.tk.localeCompare(b.tk));
+}
+// Colore fisso per titolo (non cambia se cambi la selezione); con più di 8 titoli in tutto segue l'ordine in cui li hai scelti.
+function cbColor(isin, sel) {
+  const all = cbTitles().map((x) => x.isin);
+  const i = all.length <= PALETTE.length ? all.indexOf(isin) : sel.indexOf(isin);
+  return PALETTE[Math.max(0, i) % PALETTE.length];
+}
+function cbSel(spec) {
+  const T = cbTitles();
+  const sel = (spec.isins && spec.isins.length ? spec.isins : T.filter((x) => x.held).map((x) => x.isin)).filter((i) => T.some((x) => x.isin === i));
+  return sel.slice(0, 8);
+}
+function cbRange(spec, first) {
+  const [a, b] = movesRange(spec.p || 'tutto', spec.da, spec.a);
+  return [a < first ? first : a, b > M.today() ? M.today() : b];
+}
+const cbDays = (a, b) => (Date.parse(b) - Date.parse(a)) / 86400000;
+function cbGroup(spec, m, from, to) {
+  if (spec.g && spec.g !== 'auto') return spec.g;
+  const span = cbDays(from, to);
+  if (m.kind === 'level' && (spec.type === 'line' || spec.type === 'area')) return 'w';
+  return span <= 100 ? 'w' : span <= 800 ? 'm' : 'q';
+}
+function cbKey(d, g) {
+  const y = d.slice(0, 4), mo = Number(d.slice(5, 7));
+  if (g === 'y') return y;
+  if (g === 'q') return y + '-T' + Math.ceil(mo / 3);
+  if (g === 'm') return d.slice(0, 7);
+  const dow = new Date(d + 'T12:00:00Z').getUTCDay(); return M.addDays(d, (5 - dow + 7) % 7); // settimana che finisce il venerdì
+}
+function cbLabel(k, g, long) {
+  if (g === 'y') return k;
+  if (g === 'q') return long ? `${k.slice(-1)}° trimestre ${k.slice(0, 4)}` : `T${k.slice(-1)} '${k.slice(2, 4)}`;
+  if (g === 'm') { const mo = Number(k.slice(5, 7)) - 1; return long ? `${MESI_L[mo]} ${k.slice(0, 4)}` : `${MESI[mo]} '${k.slice(2, 4)}`; }
+  return long ? 'settimana al ' + dShort(k) : dIt(k);
+}
+function cbBuckets(from, to, g) {
+  const out = []; let d = from;
+  while (d <= to) { const k = cbKey(d, g); if (out[out.length - 1] !== k) out.push(k); d = M.addDays(d, g === 'w' ? 7 : g === 'm' ? 27 : g === 'q' ? 88 : 360); }
+  const kt = cbKey(to, g); if (out[out.length - 1] !== kt) out.push(kt);
+  return [...new Set(out)];
+}
+// S&P 500 (SPY, rettificato per i dividendi) alla data, in dollari o in euro.
+function cbSpy(d, inEur) {
+  const B = M.getBench(); if (!B || !B.w || B.w.length < 5) return null;
+  const w = B.w; let lo = 0, hi = w.length - 1, v = null;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (w[m][0] <= d) { v = w[m][1]; lo = m + 1; } else hi = m - 1; }
+  if (d >= M.today()) { const q = M.getQuotes().SPY; const last = w[w.length - 1]; if (q && q.price && last[2]) v = q.price * last[1] / last[2]; }
+  if (v == null) return null;
+  return inEur ? v / (d >= M.today() ? M.fxNow('USD') : (M.fx('USD', d) || M.fxLatest('USD') || 1)) : v;
+}
+function cbPriceAt(tk, d) {
+  if (d >= M.today()) { const q = M.getQuotes()[tk]; if (q && q.price) return q.price; }
+  const s = M.getSeries(tk); if (!s || !s.length || s[0][0] > d) return null;
+  let lo = 0, hi = s.length - 1, v = null;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (s[m][0] <= d) { v = s[m][1]; lo = m + 1; } else hi = m - 1; }
+  return v;
+}
+// Eventi datati in euro per i grafici a somme per periodo.
+function cbEvents(k) {
+  const ev = [];
+  const sales = Object.values(app.res.realized || {}).flatMap((r) => r.items);
+  if (k === 'p.div' || k === 't.div' || k === 'p.divsplit' || k === 't.dps' || k === 'c.div') {
+    for (const m of app.state.mv.values()) if (m.kind === 'dividend') { const x = divInfo(m); ev.push({ d: x.d, isin: m.isin, net: x.netEur, wh: x.whEur, tax: x.tax, fx: x.fxCost, ps: x.perShare, ccy: x.ccy }); }
+  } else if (k === 'p.dep') {
+    for (const m of app.state.mv.values()) if (m.kind === 'deposit' || m.kind === 'withdrawal') ev.push({ d: m.date, v: eurOfMv(m) });
+  } else if (k === 'p.trades' || k === 't.net') {
+    for (const t of app.state.tx.values()) if (!t.corporate) ev.push({ d: t.date, isin: t.isin, buy: t.qty > 0 ? -t.total : 0, sell: t.qty < 0 ? t.total : 0 });
+  } else if (k === 'p.real' || k === 't.real' || k === 'c.real') {
+    for (const s of sales) ev.push({ d: s.date, isin: s.isin, v: s.pl });
+  } else if (k === 'p.costs' || k === 'c.costs') {
+    for (const t of app.state.tx.values()) if (!t.corporate) ev.push({ d: t.date, fee: -(t.fee || 0), afx: -(t.autofx || 0) });
+    for (const m of app.state.mv.values()) {
+      if (m.kind === 'connection') ev.push({ d: m.date, conn: -eurOfMv(m) });
+      if (m.kind === 'dividend') { const x = divInfo(m); if (x.fxCost) ev.push({ d: x.d, dfx: x.fxCost }); }
+    }
+  }
+  return ev;
+}
+const CB_COST_PARTS = [['fee', 'Commissioni', PALETTE[0]], ['afx', 'Cambio AutoFX', PALETTE[1]], ['conn', 'Canoni di connessione', PALETTE[2]], ['dfx', 'Cambio sui dividendi', PALETTE[3]]];
+
+// Calcola i dati del grafico: { kind, xs|labels|rows, series, fmt, axis, note }
+function cbData(spec) {
+  const m = cbMetric(spec.m);
+  const H = history(); const pts = H.points;
+  if (!pts.length) return { err: 'Importa prima i movimenti di DEGIRO.' };
+  const [from, to] = m.noPeriod ? [M.today(), M.today()] : cbRange(spec, pts[0].d);
+  if (from > to) return { err: 'Nel periodo scelto non ci sono dati.' };
+  const g = cbGroup(spec, m, from, to);
+  const sel = m.t ? cbSel(spec) : [];
+  const T = Object.fromEntries(cbTitles().map((x) => [x.isin, x]));
+  const notes = [];
+  const fmts = {
+    eur: { ax: kfmt, cap: (v) => eur(v, Math.abs(v) < 1000 ? 2 : 0) },
+    eurp: { ax: (v) => fmt(v, v < 100 ? 1 : 0), cap: (v) => eur(v, 2, { mask: false }) },
+    local: { ax: (v) => fmt(v, v < 100 ? 1 : 0), cap: (v, i) => cur(v, i ? T[i].ccy : 'USD') },
+    local4: { ax: (v) => fmt(v, 2), cap: (v, i) => cur(v, i ? T[i].ccy : 'USD', 4) },
+    pct: { ax: (v) => pct(v, 0), cap: (v) => pct(v, 1) },
+    idx: { ax: (v) => fmt(v, 0), cap: (v) => fmt(v, 1) },
+    qty: { ax: (v) => fmt(v, 0), cap: (v) => fmt(v, 0) },
+  };
+  const F = fmts[m.u];
+  const series = [];
+  if (m.kind === 'level') {
+    let P = pts.filter((p) => p.d >= from && p.d <= to);
+    const before = pts.filter((p) => p.d < from).pop(); if (before && (!P.length || P[0].d > from)) P = [before, ...P];
+    if (P.length < 2) return { err: 'Servono almeno due settimane di dati nel periodo.' };
+    // indice di rendimento sui punti settimanali, poi campionato
+    let idx = null;
+    if (m.k === 'p.idx') { idx = [100]; for (let i = 1; i < P.length; i++) { const fl = P[i].deposits - P[i - 1].deposits; idx.push(idx[i - 1] * (P[i - 1].total > 0 ? (P[i].total - fl) / P[i - 1].total : 1)); } }
+    // un punto per gruppo: l'ultimo
+    const keep = []; for (let i = 0; i < P.length; i++) { const k = cbKey(P[i].d, g); if (i === P.length - 1 || cbKey(P[i + 1].d, g) !== k) keep.push(i); }
+    const S = keep.map((i) => P[i]);
+    const xs = S.map((p) => p.d);
+    const pos = (p, isin) => p.pos[isin];
+    if (m.k === 'p.total') series.push({ name: 'Valore del conto', values: S.map((p) => p.total), color: '#1f78c8' });
+    if (m.k === 'p.split') series.push({ name: 'Titoli', values: S.map((p) => p.stocks), color: PALETTE[0] }, { name: 'Liquidità', values: S.map((p) => p.cash), color: PALETTE[3] });
+    if (m.k === 'p.vsdep') series.push({ name: 'Valore del conto', values: S.map((p) => p.total), color: '#1f78c8' }, { name: 'Versati', values: S.map((p) => p.deposits), color: '#6b6b6b', dash: true });
+    if (m.k === 'p.gain') series.push({ name: 'Guadagno', values: S.map((p) => p.total - p.deposits), color: '#1a8a5a', neg: '#d0352b' });
+    if (m.k === 'p.idx') {
+      series.push({ name: 'Il tuo portafoglio', values: keep.map((i) => idx[i]), color: '#1f78c8' });
+      const b0 = cbSpy(S[0].d, true); if (b0) series.push({ name: 'S&P 500 in €', values: S.map((p) => { const v = cbSpy(p.d, true); return v ? v / b0 * 100 : null; }), color: '#c2410c' });
+      else notes.push('L\'S&P 500 compare quando arriva il suo storico da Alpha Vantage.');
+      notes.push('Base 100 all\'inizio del periodo. Il portafoglio è misurato senza l\'effetto dei versamenti (TWR).');
+    }
+    for (const isin of sel) {
+      const t = T[isin]; const nm = t.tk; const color = cbColor(isin, sel);
+      let vals;
+      if (m.k === 't.px' || m.k === 't.pxe' || m.k === 't.idx' || m.k === 't.gap') {
+        if (!M.getSeries(t.tk)) notes.push(`Manca lo storico dei prezzi di ${nm}: arriva da Alpha Vantage.`);
+        vals = S.map((p) => cbPriceAt(t.tk, p.d));
+        if (m.k === 't.pxe') vals = S.map((p, i) => (vals[i] == null ? null : vals[i] / (t.ccy === 'EUR' ? 1 : p.d >= M.today() ? M.fxNow(t.ccy) : (M.fx(t.ccy, p.d) || M.fxLatest(t.ccy) || 1))));
+        if (m.k === 't.idx') { const b = vals.find((v) => v != null); vals = vals.map((v) => (v == null || !b ? null : v / b * 100)); }
+        if (m.k === 't.gap') {
+          const info = secInfo(isin); const o = info.ticker ? app.state.opp.get(info.ticker) : null; const entry = Number(o ? o.entry : (info.hedge || {}).entry) || null;
+          if (!entry) { notes.push(`${nm}: manca il prezzo d'ingresso del fondo.`); continue; }
+          vals = vals.map((v) => (v == null ? null : v / entry - 1));
+        }
+      } else if (m.k === 't.val') vals = S.map((p) => (pos(p, isin) ? pos(p, isin).v : null));
+      else if (m.k === 't.cost') vals = S.map((p) => (pos(p, isin) ? pos(p, isin).c : null));
+      else if (m.k === 't.pl') vals = S.map((p) => (pos(p, isin) ? pos(p, isin).v - pos(p, isin).c : null));
+      else if (m.k === 't.plp') vals = S.map((p) => (pos(p, isin) && pos(p, isin).c ? pos(p, isin).v / pos(p, isin).c - 1 : null));
+      else if (m.k === 't.w') vals = S.map((p) => (pos(p, isin) && p.stocks ? pos(p, isin).v / p.stocks : null));
+      else if (m.k === 't.qty') vals = S.map((p) => (pos(p, isin) ? pos(p, isin).q : 0));
+      series.push({ name: nm, isin, values: vals, color, ...(m.k === 't.pl' && sel.length === 1 ? { neg: '#d0352b' } : {}) });
+    }
+    if (m.bench && spec.bench) {
+      const b0 = cbSpy(S[0].d, false);
+      if (b0) series.push({ name: 'S&P 500', values: S.map((p) => { const v = cbSpy(p.d, false); return v ? v / b0 * 100 : null; }), color: '#6b6b6b', dash: true });
+      else notes.push('L\'S&P 500 compare quando arriva il suo storico da Alpha Vantage.');
+    }
+    if (m.k === 't.idx') notes.push('Base 100 al primo prezzo del periodo, in dollari (dividendi esclusi per i titoli, inclusi per l\'S&P 500).');
+    if (m.k === 't.px' && sel.length === 1) {
+      const isin = sel[0];
+      const tr = [...app.state.tx.values()].filter((t) => t.isin === isin && !t.corporate && t.date >= xs[0] && t.date <= xs[xs.length - 1]);
+      return { kind: 'level', g, xs, series, F, notes, labels: S.map((p) => cbLabel(cbKey(p.d, g), g)), longs: S.map((p) => p.d),
+        markers: tr.map((t) => ({ x: t.date, y: t.price, kind: t.qty > 0 ? 'buy' : 'sell', title: `${t.qty > 0 ? 'Acquisto' : 'Vendita'} di ${fmt(Math.abs(t.qty), 0)} a ${fmt(t.price)} il ${dShort(t.date)}` })) };
+    }
+    if (!series.length) return { err: m.t ? 'Scegli almeno un titolo.' : 'Nessun dato.' };
+    return { kind: 'level', g, xs, series, F, notes, labels: S.map((p) => cbLabel(cbKey(p.d, g), g)), longs: S.map((p) => p.d) };
+  }
+  const ev = cbEvents(m.k).filter((e) => e.d >= from && e.d <= to);
+  if (m.kind === 'flow') {
+    const B = cbBuckets(from, to, g); const ix = Object.fromEntries(B.map((k, i) => [k, i]));
+    const sum = (filter, val) => { const a = Array(B.length).fill(0); for (const e of ev) if (filter(e)) { const i = ix[cbKey(e.d, g)]; if (i != null) a[i] += val(e) || 0; } return a; };
+    if (m.k === 'p.div') series.push({ name: 'Dividendi netti', values: sum(() => true, (e) => e.net), color: '#1a8a5a' });
+    if (m.k === 'p.divsplit') series.push({ name: 'Netto', values: sum(() => true, (e) => e.net), color: PALETTE[0] }, { name: 'Ritenuta USA', values: sum(() => true, (e) => e.wh), color: PALETTE[1] }, { name: 'Imposta Italia', values: sum(() => true, (e) => e.tax), color: PALETTE[3] }, { name: 'Costo del cambio', values: sum(() => true, (e) => e.fx), color: PALETTE[6] });
+    if (m.k === 'p.dep') series.push({ name: 'Versamenti', values: sum(() => true, (e) => e.v), color: '#1f78c8', neg: '#d0352b' });
+    if (m.k === 'p.trades') series.push({ name: 'Acquisti', values: sum(() => true, (e) => e.buy), color: PALETTE[0] }, { name: 'Vendite', values: sum(() => true, (e) => e.sell), color: PALETTE[1] });
+    if (m.k === 'p.real') series.push({ name: 'Plus e minus', values: sum(() => true, (e) => e.v), color: '#1a8a5a', neg: '#d0352b' });
+    if (m.k === 'p.costs') for (const [k, n, c] of CB_COST_PARTS) { const v = sum(() => true, (e) => e[k]); if (v.some((x) => x)) series.push({ name: n, values: v, color: c }); }
+    for (const isin of sel) {
+      const f = (e) => e.isin === isin; const name = T[isin].tk, color = cbColor(isin, sel);
+      if (m.k === 't.div') series.push({ name, isin, values: sum(f, (e) => e.net), color });
+      if (m.k === 't.dps') series.push({ name, isin, values: sum(f, (e) => e.ps), color });
+      if (m.k === 't.net') series.push({ name, isin, values: sum(f, (e) => e.buy - e.sell), color });
+      if (m.k === 't.real') series.push({ name, isin, values: sum(f, (e) => e.v), color });
+    }
+    if (m.k === 't.dps' && sel.some((i) => T[i].ccy !== T[sel[0]].ccy)) notes.push('Attenzione: titoli in valute diverse.');
+    if (!series.length) return { err: m.t ? 'Scegli almeno un titolo.' : 'Nessun dato nel periodo.' };
+    if (spec.type === 'line') { for (const s of series) { let c = 0; s.values = s.values.map((v) => (c += v)); } notes.push('Linee cumulate: ogni punto somma tutto il periodo fino a lì.'); }
+    const kd = (k) => (g === 'w' ? k : g === 'm' ? k + '-15' : g === 'q' ? `${k.slice(0, 4)}-${String(Number(k.slice(-1)) * 3 - 1).padStart(2, '0')}-15` : k + '-07-01');
+    const xs = B.map(kd); const lab = Object.fromEntries(B.map((k, i) => [xs[i], cbLabel(k, g)]));
+    return { kind: 'flow', g, xs, xlab: (d) => lab[d] || d, labels: B.map((k) => cbLabel(k, g)), longs: B.map((k) => cbLabel(k, g, true)), keys: B, series, F, notes };
+  }
+  // Composizione
+  let rows = [];
+  const endP = pts.filter((p) => p.d <= to).pop();
+  if (m.k === 'c.w' && endP) rows = Object.entries(endP.pos).map(([isin, x]) => ({ isin, label: tickerOfIsin(isin), value: x.v }));
+  if (m.k === 'c.pl' && endP) rows = Object.entries(endP.pos).map(([isin, x]) => ({ isin, label: tickerOfIsin(isin), value: x.v - x.c, sub: x.c ? pct(x.v / x.c - 1, 1) : '' }));
+  if (m.k === 'c.sec') { const sect = {}; for (const r of app.val.rows) { const mm = r.ticker && M.getMetrics(r.ticker); const k = (mm && mm.industry) || 'Settore non disponibile'; sect[k] = (sect[k] || 0) + (r.mv ?? r.costEur); } rows = Object.entries(sect).map(([label, value]) => ({ label, value })); }
+  if (m.k === 'c.div' || m.k === 'c.real') { const by = {}; for (const e of ev) by[e.isin] = (by[e.isin] || 0) + (m.k === 'c.div' ? e.net : e.v); rows = Object.entries(by).map(([isin, value]) => ({ isin, label: tickerOfIsin(isin), value })); }
+  if (m.k === 'c.costs') rows = CB_COST_PARTS.map(([k, label, color]) => ({ label, color, value: ev.reduce((a, e) => a + (e[k] || 0), 0) })).filter((r) => r.value > 0.004);
+  rows = rows.filter((r) => Math.abs(r.value) > 0.004).sort((a, b) => b.value - a.value);
+  if (!rows.length) return { err: 'Nessun dato nel periodo.' };
+  const all = cbTitles().map((x) => x.isin);
+  rows.forEach((r, i) => { if (!r.color) r.color = r.isin && all.length <= PALETTE.length ? cbColor(r.isin, []) : PALETTE[i % PALETTE.length]; });
+  if (spec.type === 'donut' && rows.length > 8) { const rest = rows.slice(7); rows = [...rows.slice(0, 7), { label: `Altri (${rest.length})`, value: rest.reduce((a, r) => a + r.value, 0), color: CB_GRAY }]; }
+  const when = m.k === 'c.sec' ? 'oggi' : (m.k === 'c.w' || m.k === 'c.pl') ? 'al ' + dShort(endP ? endP.d : to) : `dal ${dShort(from)} al ${dShort(to)}`;
+  return { kind: 'comp', rows, F, notes, when };
+}
+
+function cbAutoName(spec) {
+  const m = cbMetric(spec.m);
+  const sel = m.t ? cbSel(spec).map((i) => tickerOfIsin(i)) : [];
+  return m.l + (sel.length && sel.length <= 3 ? ' · ' + sel.join(', ') : sel.length ? ` · ${sel.length} titoli` : '');
+}
+function cbPeriodLabel(spec) {
+  const p = spec.p || 'tutto';
+  if (p === 'date') return `${spec.da ? 'dal ' + dShort(spec.da) : ''}${spec.a ? ' al ' + dShort(spec.a) : ''}`.trim() || 'date a scelta';
+  return { tutto: 'dall\'inizio', '1m': 'ultimo mese', '3m': 'ultimi 3 mesi', '6m': 'ultimi 6 mesi', ytd: 'da inizio anno', '1a': 'ultimi 12 mesi' }[p] || p.slice(1);
+}
+// Disegna il grafico (o un messaggio) alla larghezza indicata.
+function cbChart(spec, w, h) {
+  const m = cbMetric(spec.m);
+  let D; try { D = cbData(spec); } catch (e) { D = { err: 'Non riesco a calcolare questo grafico: ' + e.message }; }
+  if (D.err) return `<p class="note" style="font-size:13px;padding:24px 0;text-align:center">${esc(D.err)}</p>`;
+  const notes = [...new Set(D.notes)].map((n) => `<p class="note">${esc(n)}</p>`).join('');
+  const type = m.types.includes(spec.type) ? spec.type : m.types[0];
+  const isinOf = (s) => s.isin;
+  if (D.kind === 'comp') {
+    const tot = D.rows.reduce((a, r) => a + r.value, 0);
+    const body = type === 'donut'
+      ? donut(D.rows, { label: m.l, fmt: (v) => eur(v, Math.abs(v) < 1000 ? 2 : 0), center: app.hide ? '' : eur(tot, 0) })
+      : barsH(D.rows.map((r) => ({ label: r.label, sub: r.sub || (m.neg ? '' : pct(r.value / tot, 1, false)), value: r.value, text: eur(r.value, 0, { signed: !!m.neg }), href: r.isin ? '#/t/' + encodeURIComponent(r.isin) : null })), { diverging: !!m.neg, label: m.l });
+    return `<p class="note" style="margin:0 0 8px">${esc(D.when)}</p>${body}${notes}`;
+  }
+  const capItems = (i) => D.series.map((s) => (s.values[i] == null ? '' : `<span style="color:${s.color}">●</span> ${esc(s.name)} ${D.F.cap(s.values[i], isinOf(s))}`)).filter(Boolean).join(' · ');
+  if (type === 'line' || type === 'area') {
+    const long = cbDays(D.xs[0], D.xs[D.xs.length - 1]) > 300;
+    return lineChart({ xs: D.xs, width: w, height: h, label: m.l,
+      series: D.series.map((s) => ({ ...s, area: type === 'area', areaOp: D.series.length > 1 ? 0.14 : 0.1 })),
+      markers: D.markers, hlines: m.u === 'idx' ? [{ y: 100, label: '', color: '#b9b5aa', dash: '2 3' }] : (m.u === 'pct' && m.k !== 't.w') || m.k === 't.pl' || m.k === 'p.gain' ? [{ y: 0, label: '', color: '#b9b5aa', dash: '2 3' }] : [],
+      yfmt: D.F.ax, xfmt: D.kind === 'flow' ? D.xlab : (d) => { const [y, mo] = d.split('-'); return MESI[Number(mo) - 1] + (long ? " '" + y.slice(2) : ''); },
+      capfmt: (i) => `<strong>${esc(D.kind === 'flow' ? D.longs[i] : dShort(D.longs[i]))}</strong> · ${capItems(i)}` }) + notes;
+  }
+  // barre: xs per i livelli diventano le etichette dei gruppi
+  const series = D.series.map((s) => ({ ...s, values: s.values.map((v) => v || 0) }));
+  return barChart({ labels: D.labels, series, stacked: type === 'stack', width: w, height: h, label: m.l, yfmt: D.F.ax,
+    capfmt: (i) => `<strong>${esc(D.kind === 'flow' ? D.longs[i] : cbLabel(cbKey(D.longs[i], D.g), D.g, true))}</strong> · ${capItems(i)}${type === 'stack' && series.length > 1 && m.u === 'eur' ? ` · totale ${eur(series.reduce((a, s) => a + s.values[i], 0), 0)}` : ''}` }) + notes;
+}
+
+function cbList() { return [...(app.state.chart || new Map()).values()].sort((a, b) => (a.at || 0) - (b.at || 0)); }
+function viewCharts() {
+  const list = cbList();
+  const presets = `<div class="cb-presets">${CB_PRESETS.map((p, i) => `<button type="button" class="cb-pre" data-preset="${i}"><strong>${esc(p.name)}</strong><span>${esc(CB_TYPES[p.type])}${cbMetric(p.m).noPeriod ? '' : ' · ' + esc(cbPeriodLabel(p))}</span></button>`).join('')}</div>`;
+  const cards = list.map((c) => `<section class="card cb-card"><div class="trend-h"><div style="min-width:0"><div class="t1 cb-t">${esc(c.name || cbAutoName(c))}</div><div class="note" style="margin:2px 0 0">${cbMetric(c.m).kind === 'comp' ? '' : esc(cbPeriodLabel(c)) + ' · ' + esc(CB_TYPES[c.type] || '')}</div></div>
+    <div style="display:flex;gap:2px;flex:none"><a class="iconbtn sm" href="#/grafici/${encodeURIComponent(c.id)}" aria-label="Modifica">${ICON.edit}</a><button type="button" class="iconbtn sm" data-expand="cb" data-arg="${esc(c.id)}" aria-label="Ingrandisci">${ICON.expand}</button></div></div>
+    ${cbChart(c, cw(window.innerWidth >= 900 ? 0.5 : 1), 190)}</section>`).join('');
+  return `<header class="hero"><a class="back" href="#/altro">${ICON.back}Altro</a><div class="top"><h1 style="margin:0">Grafici</h1><a class="btn light" href="#/grafici/nuovo">+ Nuovo</a></div></header>
+  <div class="pad wrap">${list.length ? `<div class="grid2">${cards}</div><h2 class="sec" style="margin-top:22px">Idee da cui partire</h2>${presets}`
+    : `<div class="card"><p style="margin:0 0 6px;font-size:15px;line-height:1.45">Costruisci i grafici che ti servono: scegli i dati (del portafoglio o dei singoli titoli), il periodo, come raggrupparli e il tipo di grafico. Quelli che salvi restano qui, sempre aggiornati, anche sugli altri dispositivi.</p></div>
+       <h2 class="sec" style="margin-top:18px">Idee da cui partire</h2>${presets}`}</div>`;
+}
+function cbDefault() { return { m: 't.idx', isins: null, bench: true, p: '1a', g: 'auto', type: 'line', name: '' }; }
+function viewCbEdit(id) {
+  if (!app.cbDraft || app.cbDraft._for !== id) {
+    const saved = id !== 'nuovo' && app.state.chart.get(id);
+    app.cbDraft = { ...(saved || app._cbPreset || cbDefault()), _for: id };
+    app._cbPreset = null;
+  }
+  const s = app.cbDraft, m = cbMetric(s.m);
+  if (!m.types.includes(s.type)) s.type = m.types[0];
+  const T = cbTitles(); const sel = cbSel(s);
+  const groups = [...new Set(CB_METRICS.map((x) => x.g))];
+  const opt = groups.map((g) => `<optgroup label="${esc(g)}">${CB_METRICS.filter((x) => x.g === g).map((x) => `<option value="${x.k}" ${x.k === s.m ? 'selected' : ''}>${esc(x.l)}</option>`).join('')}</optgroup>`).join('');
+  const years = [...new Set(history().points.map((p) => p.d.slice(0, 4)))].sort().reverse();
+  const ps = [['tutto', 'Sempre'], ['1m', '1 mese'], ['3m', '3 mesi'], ['6m', '6 mesi'], ['ytd', 'Da inizio anno'], ['1a', '12 mesi'], ...years.map((y) => ['y' + y, y]), ['date', 'Date…']];
+  const chip = (attr, k, l, on) => `<button type="button" class="chip ${on ? 'on' : ''}" ${attr}="${esc(k)}" aria-pressed="${on}">${esc(l)}</button>`;
+  const autoG = cbGroup({ ...s, g: 'auto' }, m, ...(() => { const pts = history().points; return pts.length ? cbRange(s, pts[0].d) : [M.today(), M.today()]; })());
+  return `<header class="hero"><a class="back" href="#/grafici">${ICON.back}Grafici</a><h1>${id === 'nuovo' ? 'Nuovo grafico' : 'Modifica grafico'}</h1></header>
+  <div class="pad wrap" style="max-width:760px">
+  <div class="card cb-prev"><div class="trend-h"><div class="t1 cb-t">${esc(s.name || cbAutoName(s))}</div><button type="button" class="iconbtn sm" data-expand="cb" data-arg="__draft" aria-label="Ingrandisci">${ICON.expand}</button></div>${cbChart(s, cw(), 170)}</div>
+  <div class="card cb-form">
+    <label class="cb-l">Dati<select id="cb-m">${opt}</select></label>
+    ${m.t ? `<div class="cb-l">Titoli <span class="muted">${sel.length} di massimo 8${s.isins && s.isins.length ? '' : ' · ora: quelli in portafoglio'}</span></div>
+      <div class="chips">${T.filter((x) => x.held || app.cbSold || sel.includes(x.isin)).map((x) => `<button type="button" class="chip cb-tk ${sel.includes(x.isin) ? 'on' : ''}" data-cbt="${esc(x.isin)}" aria-pressed="${sel.includes(x.isin)}"><i style="background:${sel.includes(x.isin) ? cbColor(x.isin, sel) : 'transparent'}"></i>${esc(x.tk)}${x.held ? '' : ' <small>venduto</small>'}</button>`).join('')}${T.some((x) => !x.held) ? `<button type="button" class="more" id="cb-sold" style="margin-left:4px">${app.cbSold ? 'Nascondi i titoli venduti' : `+ titoli venduti (${T.filter((x) => !x.held).length})`}</button>` : ''}</div>
+      ${m.bench ? `<label class="check" style="margin-top:10px"><input type="checkbox" id="cb-bench" ${s.bench ? 'checked' : ''}> Confronta con l'S&P 500</label>` : ''}` : ''}
+    ${m.noPeriod ? '' : `<div class="cb-l">Periodo</div><div class="chips">${ps.map(([k, l]) => chip('data-cbp', k, l, (s.p || 'tutto') === k)).join('')}</div>
+      ${s.p === 'date' ? `<div class="cb-dates"><label>Dal<input type="date" id="cb-da" value="${esc(s.da || '')}"></label><label>Al<input type="date" id="cb-a" value="${esc(s.a || '')}"></label></div>` : ''}`}
+    ${m.kind === 'comp' ? '' : `<div class="cb-l">Raggruppa per</div><div class="chips">${CB_GROUPS.map(([k, l]) => chip('data-cbg', k, k === 'auto' ? `${l} (${CB_GROUPS.find((x) => x[0] === autoG)[1].toLowerCase()})` : l, (s.g || 'auto') === k)).join('')}</div>`}
+    <div class="cb-l">Tipo di grafico</div><div class="chips">${m.types.map((k) => chip('data-cbtype', k, m.kind === 'flow' && k === 'line' ? 'Linea cumulata' : CB_TYPES[k], s.type === k)).join('')}</div>
+    <label class="cb-l">Nome<input id="cb-name" value="${esc(s.name || '')}" placeholder="${esc(cbAutoName(s))}"></label>
+    <div class="cb-act"><button type="button" class="btn" id="cb-save">${id === 'nuovo' ? 'Salva il grafico' : 'Salva le modifiche'}</button>
+      ${id !== 'nuovo' ? `<button type="button" class="btn light" id="cb-del">${ICON.trash} Elimina</button>` : ''}</div>
+  </div></div>`;
+}
+function wireCharts2(sub) {
+  document.querySelectorAll('[data-preset]').forEach((b) => b.onclick = () => { app._cbPreset = { ...CB_PRESETS[Number(b.dataset.preset)] }; app.cbDraft = null; location.hash = '#/grafici/nuovo'; });
+  if (!sub) return;
+  const s = app.cbDraft; if (!s) return;
+  const re = () => { app._keepScroll = true; render(); };
+  const mm = $('#cb-m'); if (mm) mm.onchange = () => { const old = cbMetric(s.m), nw = cbMetric(mm.value); s.m = mm.value; if (!nw.types.includes(s.type)) s.type = nw.types[0]; if (old.kind !== nw.kind) s.g = 'auto'; re(); };
+  document.querySelectorAll('[data-cbt]').forEach((b) => b.onclick = () => {
+    const cur = cbSel(s); const i = b.dataset.cbt;
+    let next = cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i];
+    if (next.length > 8) { toast('Al massimo 8 titoli per grafico'); return; }
+    s.isins = next.length ? next : []; if (!next.length) s.isins = ['__none'];
+    re();
+  });
+  const so = $('#cb-sold'); if (so) so.onclick = () => { app.cbSold = !app.cbSold; re(); };
+  const bc = $('#cb-bench'); if (bc) bc.onchange = () => { s.bench = bc.checked; re(); };
+  document.querySelectorAll('[data-cbp]').forEach((b) => b.onclick = () => { s.p = b.dataset.cbp; re(); });
+  document.querySelectorAll('[data-cbg]').forEach((b) => b.onclick = () => { s.g = b.dataset.cbg; re(); });
+  document.querySelectorAll('[data-cbtype]').forEach((b) => b.onclick = () => { s.type = b.dataset.cbtype; re(); });
+  ['cb-da', 'cb-a'].forEach((k) => { const el = $('#' + k); if (el) el.onchange = () => { s[k === 'cb-da' ? 'da' : 'a'] = el.value; re(); }; });
+  const nm = $('#cb-name'); if (nm) nm.oninput = () => { s.name = nm.value.trim(); const t = $('.cb-prev .cb-t'); if (t) t.textContent = s.name || cbAutoName(s); };
+  const sv = $('#cb-save'); if (sv) sv.onclick = async () => {
+    const id = sub === 'nuovo' ? Date.now().toString(36) : sub;
+    const old = app.state.chart.get(id);
+    const rec = { id, name: s.name || '', m: s.m, isins: (s.isins || null), bench: !!s.bench, p: s.p || 'tutto', da: s.da || '', a: s.a || '', g: s.g || 'auto', type: s.type, at: old ? old.at : Date.now() };
+    if (rec.isins && rec.isins[0] === '__none') rec.isins = null;
+    await app.store.put('chart:' + id, rec); app.state.chart.set(id, rec); syncSoon();
+    app.cbDraft = null; toast('Grafico salvato'); location.hash = '#/grafici';
+  };
+  const dl = $('#cb-del'); if (dl) dl.onclick = async () => {
+    const rec = app.state.chart.get(sub); if (!rec) return;
+    await app.store.remove('chart:' + sub); app.state.chart.delete(sub); syncSoon(); app.cbDraft = null;
+    location.hash = '#/grafici';
+    undoToast('Grafico eliminato', async () => { await app.store.put('chart:' + rec.id, rec); app.state.chart.set(rec.id, rec); syncSoon(); render(); });
+  };
+}
+
 // ---------- Composizione e risultati ----------
 function analysisBlock() {
   const v = app.val; if (!v.rows.length) return '';
@@ -1418,7 +1802,7 @@ function analysisBlock() {
   const pl = v.rows.filter((r) => r.pl != null).sort((a, b) => b.pl - a.pl).map((r) => ({ label: r.ticker || r.name, sub: pct(r.plPct, 1), value: r.pl, text: eur(r.pl, 0, { signed: true }), href: '#/t/' + encodeURIComponent(r.isin) }));
   const years = Object.keys(app.res.fiscal).sort();
   const yrs = years.map((y) => { const f = app.res.fiscal[y], d = app.res.div[y]; return { label: y, sub: d ? 'dividendi netti ' + eur(d.netEur - d.tax[app.state.cfg.taxMode || 'netto'], 0) : '', value: f.result, text: eur(f.result, 0, { signed: true }) }; });
-  return `<section style="margin-top:16px"><div class="sechead"><h2 class="sec">Composizione e risultati</h2></div>
+  return `<section style="margin-top:16px"><div class="sechead"><h2 class="sec">Composizione e risultati</h2><a class="more" href="#/grafici">Crea un grafico ›</a></div>
   <div class="grid2">
     <div class="card"><div class="lbl">Peso nel portafoglio</div>${weights}</div>
     <div class="card"><div class="lbl">Per settore</div>${barsH(sectors, { label: 'Peso per settore' })}${sectors.length === 1 && sectors[0].label === 'Settore non disponibile' ? '<p class="note">I settori arrivano da Finnhub al prossimo aggiornamento.</p>' : ''}</div>

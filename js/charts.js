@@ -190,7 +190,7 @@ export function barChart(opts) {
       S.forEach((s, k) => {
         const v = s.values[i]; if (!v) return;
         const y1 = Y(Math.max(0, v)), y2 = Y(Math.min(0, v));
-        bars += `<rect x="${(x0 + k * bw).toFixed(1)}" y="${y1.toFixed(1)}" width="${Math.max(1, bw - (S.length > 1 ? 1.5 : 0)).toFixed(1)}" height="${Math.max(0.5, y2 - y1).toFixed(1)}" fill="${s.color}" rx="2"/>`;
+        bars += `<rect x="${(x0 + k * bw).toFixed(1)}" y="${y1.toFixed(1)}" width="${Math.max(1, bw - (S.length > 1 ? 1.5 : 0)).toFixed(1)}" height="${Math.max(0.5, y2 - y1).toFixed(1)}" fill="${v < 0 && s.neg ? s.neg : s.color}" rx="2"/>`;
       });
     }
   }
