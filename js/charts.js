@@ -41,7 +41,7 @@ export function lineChart(opts) {
   const lines = opts.series.map((s, si) => {
     let d = '', on = false;
     s.values.forEach((v, i) => { if (v == null) { on = false; return; } d += (on ? 'L' : 'M') + X(xs[i]).toFixed(1) + ' ' + Y(v).toFixed(1); on = true; });
-    const area = s.area ? `<path d="${d} L${X(xs[n - 1]).toFixed(1)} ${Y(Math.max(lo, 0))} L${X(xs[0]).toFixed(1)} ${Y(Math.max(lo, 0))} Z" fill="${s.color}" opacity=".08"/>` : '';
+    const area = s.area ? `<path d="${d} L${X(xs[n - 1]).toFixed(1)} ${Y(Math.max(lo, 0))} L${X(xs[0]).toFixed(1)} ${Y(Math.max(lo, 0))} Z" fill="${s.color}" opacity="${s.areaOp || 0.08}"/>` : '';
     return `${area}<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" ${s.dash ? 'stroke-dasharray="5 4"' : ''} stroke-linejoin="round" stroke-linecap="round"/>`;
   }).join('');
   // Etichette delle linee orizzontali: se due linee sono vicine, la seconda etichetta va sotto la sua linea.
@@ -74,6 +74,14 @@ export function lineChart(opts) {
 export function wireCharts(root = document) {
   root.querySelectorAll('[data-chart]').forEach((el) => {
     const c = registry.get(el.dataset.chart); if (!c) return;
+    if (c.bar) {
+      const svg = el.querySelector('svg'), hit = el.querySelector('.chit'), hl = el.querySelector('.chl'), cap = el.querySelector('.cap');
+      const show = (ev) => { const r = svg.getBoundingClientRect(); const px = ((ev.clientX - r.left) / r.width) * c.W; const i = Math.max(0, Math.min(c.n - 1, Math.floor((px - c.L) / c.slot)));
+        hl.setAttribute('x', c.L + i * c.slot); hl.setAttribute('width', c.slot); hl.style.display = ''; cap.innerHTML = c.opts.capfmt(i); };
+      hit.addEventListener('pointermove', show); hit.addEventListener('pointerdown', show);
+      hit.addEventListener('pointerleave', () => { hl.style.display = 'none'; cap.innerHTML = c.opts.capfmt(c.n - 1); });
+      return;
+    }
     const svg = el.querySelector('svg'), hit = el.querySelector('.chit'), cx = el.querySelector('.cx'), dots = el.querySelector('.cdots'), cap = el.querySelector('.cap');
     const { opts, X, Y } = c; const xs = opts.xs;
     const show = (ev) => {
@@ -142,4 +150,74 @@ export function rangeBar({ lo, hi, price, entry, fmt }) {
     ${entry != null ? `<b class="entry" style="left:${P(entry)}%" title="Ingresso del fondo"></b>` : ''}
     ${price != null ? `<b class="now" style="left:${P(price)}%" title="Prezzo"></b>` : ''}</div>
     <div class="rl"><span>${fmt(lo)}</span><span>${fmt(hi)}</span></div></div>`;
+}
+
+// Colori per più serie: ordine fisso, validato per il daltonismo (mai ciclico: oltre 8 serie si raggruppa in "Altri").
+export const PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+
+/**
+ * Barre verticali nel tempo, affiancate o impilate, con valori negativi.
+ * opts: { labels: [testo], keys: [chiave per la didascalia], series: [{ name, values, color }], stacked, yfmt, capfmt(i), width, height, label }
+ */
+export function barChart(opts) {
+  const id = 'bc' + (++uid);
+  const W = Math.round(opts.width || 640), H = opts.height || 200, L = 8, R = 62, T = 10, B = 22;
+  const n = opts.labels.length, S = opts.series;
+  if (!n) return '<p class="note">Nessun dato nel periodo.</p>';
+  let mx = 0, mn = 0;
+  for (let i = 0; i < n; i++) {
+    if (opts.stacked) { let p = 0, q = 0; for (const s of S) { const v = s.values[i] || 0; if (v >= 0) p += v; else q += v; } mx = Math.max(mx, p); mn = Math.min(mn, q); }
+    else for (const s of S) { const v = s.values[i] || 0; mx = Math.max(mx, v); mn = Math.min(mn, v); }
+  }
+  const { lo, hi, ticks } = niceTicks(mn, mx || 1, 4);
+  const Y = (v) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B);
+  const slot = (W - L - R) / n, gap = Math.min(6, slot * 0.25);
+  const grid = ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="cg"/><text x="${W - R + 6}" y="${Y(v) + 4}" class="ct">${esc(opts.yfmt(v))}</text>`).join('');
+  const zero = `<line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" stroke="#b9b5aa" stroke-width="1"/>`;
+  let bars = '';
+  for (let i = 0; i < n; i++) {
+    const x0 = L + i * slot + gap / 2, w0 = slot - gap;
+    if (opts.stacked) {
+      let p = 0, q = 0;
+      for (const s of S) {
+        const v = s.values[i] || 0; if (!v) continue;
+        const a = v >= 0 ? p : q, b = a + v; if (v >= 0) p = b; else q = b;
+        const y1 = Y(Math.max(a, b)), y2 = Y(Math.min(a, b));
+        bars += `<rect x="${x0.toFixed(1)}" y="${y1.toFixed(1)}" width="${Math.max(1, w0).toFixed(1)}" height="${Math.max(0.5, y2 - y1 - 1).toFixed(1)}" fill="${s.color}" rx="1.5"/>`;
+      }
+    } else {
+      const bw = w0 / S.length;
+      S.forEach((s, k) => {
+        const v = s.values[i]; if (!v) return;
+        const y1 = Y(Math.max(0, v)), y2 = Y(Math.min(0, v));
+        bars += `<rect x="${(x0 + k * bw).toFixed(1)}" y="${y1.toFixed(1)}" width="${Math.max(1, bw - (S.length > 1 ? 1.5 : 0)).toFixed(1)}" height="${Math.max(0.5, y2 - y1).toFixed(1)}" fill="${s.color}" rx="2"/>`;
+      });
+    }
+  }
+  const step = Math.max(1, Math.ceil(n / 6));
+  const xl = opts.labels.map((l, i) => (i % step ? '' : `<text x="${(L + i * slot + slot / 2).toFixed(1)}" y="${H - 6}" class="ct" text-anchor="middle">${esc(l)}</text>`)).join('');
+  registry.set(id, { bar: true, opts, n, L, R, slot, W });
+  const legend = S.length > 1 ? `<div class="legend">${S.map((s) => `<span><i class="box" style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>` : '';
+  return `<div class="chart" data-chart="${id}">${legend}
+    <div class="cap" id="${id}-cap" aria-live="polite">${opts.capfmt(n - 1)}</div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || '')}" style="width:100%;height:auto;display:block">${grid}${zero}${bars}${xl}
+      <rect class="chl" x="0" y="${T}" width="0" height="${H - T - B}" fill="rgba(0,0,0,.05)" style="display:none"/>
+      <rect x="${L}" y="0" width="${W - L - R}" height="${H - B}" fill="transparent" class="chit"/></svg></div>`;
+}
+
+/** Ciambella per le composizioni (poche fette; le più piccole vanno in "Altri"). rows: [{ label, value, color }] */
+export function donut(rows, { label = '', fmt = (v) => v, center = '' } = {}) {
+  const tot = rows.reduce((a, r) => a + Math.max(0, r.value), 0) || 1;
+  const R = 70, r = 44, C = 90;
+  let a0 = -Math.PI / 2, arcs = '';
+  for (const x of rows) {
+    const f = Math.max(0, x.value) / tot; if (f <= 0) continue;
+    const a1 = a0 + f * Math.PI * 2 - 0.012;
+    const big = a1 - a0 > Math.PI ? 1 : 0;
+    const p = (ang, rad) => `${(C + rad * Math.cos(ang)).toFixed(2)} ${(C + rad * Math.sin(ang)).toFixed(2)}`;
+    arcs += `<path d="M${p(a0, R)} A${R} ${R} 0 ${big} 1 ${p(a1, R)} L${p(a1, r)} A${r} ${r} 0 ${big} 0 ${p(a0, r)} Z" fill="${x.color}"><title>${esc(x.label)}: ${esc(fmt(x.value))}</title></path>`;
+    a0 = a1 + 0.012;
+  }
+  return `<div class="donut"><svg viewBox="0 0 180 180" role="img" aria-label="${esc(label)}" style="width:180px;height:180px">${arcs}<text x="90" y="95" text-anchor="middle" class="dc">${esc(center)}</text></svg>
+    <div class="dl">${rows.map((x) => `<div><i style="background:${x.color}"></i><span>${esc(x.label)}</span><strong>${esc(fmt(x.value))}</strong><small>${(Math.max(0, x.value) / tot * 100).toFixed(1).replace('.', ',')}%</small></div>`).join('')}</div></div>`;
 }

@@ -16,9 +16,10 @@ function closeAt(series, d) {
 /**
  * trades, cash: record importati da DEGIRO. symOf(isin) → ticker. series(ticker) → [[data, chiusura]].
  * fx(ccy, data) → unità di valuta per 1 €. nowQuote(isin) → prezzo attuale (facoltativo).
- * Restituisce { points: [{ d, stocks, cash, total, deposits, missing: [ticker] }], incomplete: bool }.
+ * Restituisce { points: [{ d, stocks, cash, total, deposits, missing: [ticker], pos: { isin: { q, p, v, c } } }], incomplete: bool }.
+ * pos: per ogni titolo posseduto quantità, prezzo in valuta, valore in € e costo LIFO in € (commissioni comprese).
  */
-export function buildHistory({ trades, cash, symOf, series, fx, nowQuote, today }) {
+export function buildHistory({ trades, cash, symOf, series, fx, nowQuote, today, includeAutofx = true }) {
   const tr = trades.slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   if (!tr.length) return { points: [], incomplete: false };
   today = today || iso(Date.now());
@@ -40,6 +41,19 @@ export function buildHistory({ trades, cash, symOf, series, fx, nowQuote, today 
   dates.push(today);
 
   const lastTradePrice = {};
+  const lots = {}, corpOut = {}; // lotti LIFO per titolo: [quantità, costo in € per azione]
+  const lifo = (t) => {
+    const L = (lots[t.isin] ||= []);
+    if (t.corporate) { // cambio di ISIN: i lotti passano dal vecchio al nuovo titolo
+      if (t.qty < 0) { corpOut[t.date] = (corpOut[t.date] || []).concat(L.splice(0)); }
+      else if (corpOut[t.date]) { L.push(...corpOut[t.date]); delete corpOut[t.date]; }
+      return;
+    }
+    const rate = fx(t.ccy, t.date) || t.rate || 1;
+    const fee = -(t.fee || 0) + (includeAutofx ? -(t.autofx || 0) : 0);
+    if (t.qty > 0) L.push([t.qty, (Math.abs(t.local || t.qty * t.price) / rate + fee) / t.qty]);
+    else { let q = -t.qty; while (q > 1e-9 && L.length) { const l = L[L.length - 1]; const take = Math.min(q, l[0]); l[0] -= take; q -= take; if (l[0] < 1e-9) L.pop(); } }
+  };
   const qty = {}, ccyOf = {};
   let ti = 0, fi = 0, deposits = 0, incomplete = false;
   const bal = {};
@@ -49,19 +63,22 @@ export function buildHistory({ trades, cash, symOf, series, fx, nowQuote, today 
       const t = tr[ti++];
       qty[t.isin] = (qty[t.isin] || 0) + t.qty; ccyOf[t.isin] = t.ccy;
       if (t.price) lastTradePrice[t.isin] = t.price;
+      lifo(t);
     }
     while (fi < flows.length && flows[fi][0] <= day) { const f = flows[fi++]; bal[f[1]] = (bal[f[1]] || 0) + f[2]; if (f[3]) deposits += f[2] / (f[1] === 'EUR' ? 1 : fx(f[1], f[0]) || 1); }
     let cashEur = 0; for (const [c, v] of Object.entries(bal)) cashEur += c === 'EUR' ? v : v / (fx(c, day) || 1);
-    let stocks = 0; const missing = [];
+    let stocks = 0; const missing = []; const pos = {};
     for (const [isin, q] of Object.entries(qty)) {
       if (Math.abs(q) < 1e-6) continue;
       const sym = symOf(isin);
       let p = day === today && nowQuote ? nowQuote(isin) : null;
       if (p == null) p = closeAt(sym ? series(sym) : null, day);
       if (p == null) { p = lastTradePrice[isin]; missing.push(sym || isin); incomplete = true; }
-      stocks += q * p / (fx(ccyOf[isin], day) || 1);
+      const v = q * p / (fx(ccyOf[isin], day) || 1);
+      stocks += v;
+      pos[isin] = { q, p, v, c: (lots[isin] || []).reduce((a, l) => a + l[0] * l[1], 0) };
     }
-    points.push({ d: day, stocks, cash: cashEur, total: stocks + cashEur, deposits, missing });
+    points.push({ d: day, stocks, cash: cashEur, total: stocks + cashEur, deposits, missing, pos });
   }
   return { points, incomplete };
 }

@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar } from './charts.js';
 
-const VERSION = '1.8.0';
+const VERSION = '1.8.1';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -69,6 +69,7 @@ const ICON = {
   eye: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   eyeOff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>',
   refresh: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>',
+  filter: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
   back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
 };
 
@@ -418,7 +419,7 @@ function history() {
   app.histCache = buildHistory({
     trades: [...app.state.tx.values()], cash: [...app.state.mv.values()],
     symOf: (isin) => secInfo(isin).ticker || null, series: (t) => M.getSeries(t), fx: (c, d) => (d >= M.today() ? M.fxNow(c) : M.fx(c, d) || M.fxLatest(c)),
-    nowQuote: (isin) => { const t = secInfo(isin).ticker; return t && q[t] ? q[t].price : null; }, today: M.today(),
+    nowQuote: (isin) => { const t = secInfo(isin).ticker; return t && q[t] ? q[t].price : null; }, today: M.today(), includeAutofx: app.state.cfg.includeAutofx !== false,
   });
   return app.histCache;
 }
@@ -499,6 +500,7 @@ function render() {
   else if (parts[0] === 'movimenti') { active = '#/movimenti'; html = viewMoves(params.get('f') || 'tutti', params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'tutto'), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
   else { active = '#/altro'; html = viewMore(parts[1] || ''); }
   const scroll = window.scrollY;
+  if (app._sec !== parts[0]) { app._sec = parts[0]; app.filtOpen = null; }
   $('#root').innerHTML = shell(active, html);
   wire();
   if (parts[0] === 't') wireTitle(decodeURIComponent(parts[1]));
@@ -921,7 +923,7 @@ function viewDividends(p, da, a, tk) {
   const T = { gross: sum('grossEur'), wh: sum('whEur'), tax: sum('tax'), fx: sum('fxCost'), net: sum('netEur'), grossUsd: sel.reduce((acc, r) => acc + (r.x.ccy === 'USD' ? r.x.gross : 0), 0) };
   const label = p === 'tutto' ? 'dall\'inizio' : /^y\d{4}$/.test(p) ? p.slice(1) : `dal ${dShort(from)} al ${dShort(to > M.today() ? M.today() : to)}`;
   const head = `<header class="hero"><div class="top"><span class="brand">Dividendi</span>${eyeBtn()}</div>
-    ${filterBar('#/dividendi', { p, da, a, t: tk }, { years, tickers })}
+    ${filterBar('#/dividendi', { p, da, a, t: tk }, { years, tickers, pDefault: 'y' + thisYear() })}
     <div class="stats"><div><div class="lbl" style="font-size:9.5px">Lordi</div><div class="v">${eur(T.gross)}</div><div class="s">${T.grossUsd ? cur(T.grossUsd, 'USD', 2, { mask: true }) : ''}</div></div>
     <div><div class="lbl" style="font-size:9.5px">Tasse USA + Italia</div><div class="v down">${eur(-(T.wh + T.tax))}</div><div class="s">${eur(T.wh)} + ${eur(T.tax)}</div></div>
     <div><div class="lbl" style="font-size:9.5px">Netti</div><div class="v up">${eur(T.net)}</div><div class="s">${esc(tk || 'tutti i titoli')} · ${esc(label)}</div></div></div></header>`;
@@ -984,16 +986,29 @@ function viewDividends(p, da, a, tk) {
 
 // ---------- Movimenti ----------
 // Barra dei filtri comune a Movimenti e Dividendi: periodo, date a scelta e titolo.
-function filterBar(base, cur, { years, tickers, allLabel = 'Sempre', showAll = true }) {
+// Filtri delle sezioni: chiusi mostrano solo un riepilogo e il pulsante con l'icona; aperti tutte le scelte.
+function filterBar(base, cur, { years, tickers, types = null, typeDefault = 'tutti', pDefault = 'tutto', allLabel = 'Sempre', showAll = true }) {
   const q = (o) => { const x = { ...cur, ...o }; return base + '?' + new URLSearchParams(Object.entries(x).filter(([, v]) => v)).toString(); };
   const ps = [...(showAll ? [['tutto', allLabel]] : []), ['1m', '1 mese'], ['3m', '3 mesi'], ['6m', '6 mesi'], ['ytd', 'Da inizio anno'], ['1a', '12 mesi'], ...years.map((x) => ['y' + x, String(x)]), ['date', 'Date…']];
-  return `<div class="chips" style="margin-top:8px" role="group" aria-label="Periodo">${ps.map(([k, l]) => `<a class="chip ${k === cur.p ? 'on' : ''}" href="${q({ p: k, ...(k === 'date' ? {} : { da: '', a: '' }) })}">${l}</a>`).join('')}</div>
+  const open = app.filtOpen === base;
+  const pLabel = cur.p === 'date' ? (cur.da || cur.a ? `${cur.da ? 'dal ' + dShort(cur.da) : ''}${cur.a ? ' al ' + dShort(cur.a) : ''}`.trim() : 'date a scelta') : ((ps.find(([k]) => k === cur.p) || [])[1] || '');
+  const tLabel = types ? ((types.find(([k]) => k === cur.f) || [])[1] || '') : '';
+  const n = (types && cur.f && cur.f !== typeDefault ? 1 : 0) + (cur.p && cur.p !== pDefault ? 1 : 0) + (cur.t ? 1 : 0);
+  const summary = [tLabel && cur.f !== typeDefault ? tLabel : '', pLabel, cur.t || 'tutti i titoli'].filter(Boolean).join(' · ');
+  const head = `<div class="fhead"><button type="button" class="fsum" data-ftoggle="${esc(base)}" aria-expanded="${open}">${esc(summary)}</button>
+    <button type="button" class="fbtn ${open ? 'on' : ''}" data-ftoggle="${esc(base)}" aria-expanded="${open}" aria-label="${open ? 'Chiudi i filtri' : 'Apri i filtri'}">${ICON.filter}<span>Filtri</span>${n ? `<b>${n}</b>` : ''}</button></div>`;
+  if (!open) return head;
+  return `${head}<div class="fpanel">
+  ${types ? `<div class="flbl">Tipo</div><div class="chips">${types.map(([k, l]) => `<a class="chip ${k === cur.f ? 'on' : ''}" href="${q({ f: k })}">${l}</a>`).join('')}</div>` : ''}
+  <div class="flbl">Periodo</div><div class="chips" role="group" aria-label="Periodo">${ps.map(([k, l]) => `<a class="chip ${k === cur.p ? 'on' : ''}" href="${q({ p: k, ...(k === 'date' ? {} : { da: '', a: '' }) })}">${l}</a>`).join('')}</div>
   ${cur.p === 'date' ? `<form class="dates" data-dates="${base}"><label>Dal<input type="date" name="da" value="${esc(cur.da || '')}"></label><label>Al<input type="date" name="a" value="${esc(cur.a || '')}"></label><button class="btn light">Mostra</button></form>` : ''}
-  <div class="dates" style="margin-top:10px"><label>Titolo<select data-tsel="${esc(q({ t: '' }))}">
+  <div class="dates" style="margin-top:12px"><label>Titolo<select data-tsel="${esc(q({ t: '' }))}">
     <option value="">Tutti i titoli</option>${tickers.map((t) => `<option ${t === cur.t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
-    ${cur.t ? `<a class="chip on" href="${q({ t: '' })}" style="align-self:flex-end">${esc(cur.t)} ✕</a>` : ''}</div>`;
+    ${cur.t ? `<a class="chip on" href="${q({ t: '' })}" style="align-self:flex-end">${esc(cur.t)} ✕</a>` : ''}</div>
+  ${n ? `<a class="freset" href="${base}?${types ? 'f=' + typeDefault + '&' : ''}p=${pDefault}">Azzera i filtri</a>` : ''}</div>`;
 }
 function wireFilters() {
+  document.querySelectorAll('[data-ftoggle]').forEach((b) => b.onclick = () => { const k = b.dataset.ftoggle; app.filtOpen = app.filtOpen === k ? null : k; app._keepScroll = true; render(); });
   document.querySelectorAll('[data-dates]').forEach((fd) => fd.onsubmit = (e) => {
     e.preventDefault(); const x = new FormData(fd); const u = new URLSearchParams(location.hash.split('?')[1] || '');
     u.set('p', 'date'); u.set('da', x.get('da') || ''); u.set('a', x.get('a') || ''); location.hash = fd.dataset.dates + '?' + u.toString();
@@ -1058,8 +1073,7 @@ function viewMoves(f, p, da, a, tk) {
     ${tot.fees ? `<div class="kv"><span>Costi del broker</span><span>${eur(tot.fees)}</span></div>` : ''}
   </div>` : '';
   return `<header class="hero"><div class="top"><span class="brand">Movimenti</span>${eyeBtn()}</div>
-  <div class="chips" style="margin-top:6px">${fs.map(([k, l]) => `<a class="chip ${k === f ? 'on' : ''}" href="${q({ f: k })}">${l}</a>`).join('')}</div>
-  ${filterBar('#/movimenti', { f, p, da, a, t: tk }, { years, tickers })}
+  ${filterBar('#/movimenti', { f, p, da, a, t: tk }, { years, tickers, types: fs })}
   </header>
   <div class="pad wrap" style="max-width:760px">${summary}${html || '<div class="card">Nessun movimento in questo periodo.</div>'}</div>`;
 }
@@ -1493,8 +1507,13 @@ function viewOpps(f, order) {
     ${br.length ? pairedBars(br.map((x) => ({ label: x.o.ticker, a: x.planned, b: x.c.invested, aText: eur(x.planned, 0), bText: eur(x.c.invested, 0), note: x.delta > 0.5 ? 'mancano ' + eur(x.delta, 0) : x.delta < -0.5 ? 'oltre di ' + eur(-x.delta, 0) : 'in linea', href: '#/opportunita/' + encodeURIComponent(x.o.ticker) })), { aName: 'Previsto', bName: 'Investito' }) : '<p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p>'}
   </div></section>
   <section>
-    <div class="chips" role="group" aria-label="Filtro">${fs.map(([k, l]) => `<a class="chip ${k === f ? 'on' : ''}" href="${qs(k, order)}">${l}</a>`).join('')}</div>
-    <div class="chips" role="group" aria-label="Ordine" style="margin:8px 0 6px"><span class="n muted" style="font-size:12px;align-self:center">Ordina per</span>${os.map(([k, l]) => `<a class="chip ${k === order ? 'on' : ''}" href="${qs(f, k)}">${l}</a>`).join('')}</div>
+    ${(() => { const open = app.filtOpen === '#/opportunita'; const n = (f !== 'tutte' ? 1 : 0) + (order !== 'sconto' ? 1 : 0);
+      const sum = `${(fs.find(([k]) => k === f) || [, ''])[1]} · ordinate per ${((os.find(([k]) => k === order) || [, ''])[1] || '').toLowerCase()}`;
+      return `<div class="fhead light"><button type="button" class="fsum" data-ftoggle="#/opportunita" aria-expanded="${open}">${esc(sum)}</button>
+      <button type="button" class="fbtn ${open ? 'on' : ''}" data-ftoggle="#/opportunita" aria-expanded="${open}" aria-label="${open ? 'Chiudi i filtri' : 'Apri i filtri'}">${ICON.filter}<span>Filtri</span>${n ? `<b>${n}</b>` : ''}</button></div>
+      ${open ? `<div class="fpanel light"><div class="flbl">Mostra</div><div class="chips" role="group" aria-label="Filtro">${fs.map(([k, l]) => `<a class="chip ${k === f ? 'on' : ''}" href="${qs(k, order)}">${l}</a>`).join('')}</div>
+      <div class="flbl">Ordina per</div><div class="chips" role="group" aria-label="Ordine">${os.map(([k, l]) => `<a class="chip ${k === order ? 'on' : ''}" href="${qs(f, k)}">${l}</a>`).join('')}</div>
+      ${n ? `<a class="freset" href="${qs('tutte', 'sconto')}">Azzera i filtri</a>` : ''}</div>` : ''}<div style="height:8px"></div>`; })()}
     <div class="trend-h" style="padding:0 4px"><span class="n muted" style="font-size:12px;display:flex;align-items:center;gap:4px">Distanza dall'ingresso del fondo <button type="button" class="iconbtn sm" data-info="sconto" aria-label="Cosa indica">${ICON.info}</button></span>
       <button type="button" class="more" id="opp-edit">${app.oppEdit ? 'Fine' : 'Modifica'}</button></div>
     <div class="card" style="padding:0">${items || '<p class="note" style="padding:12px 14px">Nessun titolo con questo filtro.</p>'}</div>
