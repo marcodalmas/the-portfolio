@@ -1,5 +1,5 @@
 // app.js — The Portfolio: interfaccia.
-import { Store, readLedgerMeta, decryptJSON } from './store.js';
+import { Store, readLedgerMeta, decryptJSON, readLedgerRecord } from './store.js';
 import { Sync, ledgerSyncConfig } from './sync.js';
 import { parseTransactions, parseAccount, parseCSV, detectKind } from './degiro.js';
 import { compute, valuate, simulateSale, TAX } from './engine.js';
@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE } from './charts.js';
 
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -356,12 +356,36 @@ async function writeLedgerFeed() {
 }
 
 // Aggiorna cambi, quotazioni, dividendi annunciati e, se configurata, la sincronizzazione.
+// Liquidità disponibile per investimenti, calcolata da The Ledger (record «pub:liquidita»): conto corrente e contanti,
+// meno carte da addebitare, versamenti al broker non ancora importati e scorta di sicurezza. Qui si aggiunge la liquidità su DEGIRO.
+async function loadLedgerLiquidity() {
+  const cands = [];
+  try { const r = await readLedgerRecord('pub:liquidita'); if (r) cands.push(r); } catch {}
+  if (app.sync.configured && app.sync.loggedIn) {
+    try { const rows = await app.sync._rest('records?id=eq.pub%3Aliquidita&select=id,updated,deleted,iv,ct'); if (rows && rows[0]) cands.push({ ...rows[0], updated: Number(rows[0].updated) }); } catch {}
+  }
+  const best = cands.filter((r) => !r.deleted).sort((a, b) => b.updated - a.updated)[0];
+  if (!best) return;
+  try { app.ledgerLiq = await decryptJSON(app.store.key, best.iv, best.ct); } catch {}
+}
+function availableToInvest() {
+  const l = app.ledgerLiq;
+  if (!l || !l.scorta) return null;
+  return (l.liquidita - l.carte - (l.pending || 0) - l.scorta) / 100 + (app.cash || 0);
+}
+function availableLine(light) {
+  const a = availableToInvest();
+  if (a == null) return '';
+  return `<div class="n" style="font-size:12.5px;color:${light ? 'var(--muted)' : '#b8b8b8'};margin-top:4px">Disponibile per investimenti <strong class="${a < 0 ? 'down' : ''}" style="${light ? '' : 'color:#fff'}">${eur(a)}</strong> <span style="opacity:.8">· oltre la scorta di ${eur(app.ledgerLiq.scorta / 100, 0)} (The Ledger)</span></div>`;
+}
+
 async function refreshAll(manual) {
   if (app.busy) return; app.busy = true; renderStatus('Aggiorno…');
   try {
     if (app.sync.configured && app.sync.loggedIn) {
       try { const r = await app.sync.run(app.store); if (r.pulled) await reload(); } catch (er) { if (manual) toast('Sincronizzazione: ' + er.message, 4000); }
     }
+    await loadLedgerLiquidity();
     const all = [...app.state.tx.values()];
     const ccys = [...new Set([...all.map((t) => t.ccy), ...[...app.state.mv.values()].map((m) => m.ccy)])];
     const first = all.map((t) => t.date).sort()[0];
@@ -602,7 +626,7 @@ function viewPortfolio() {
     <div class="lbl" style="margin-top:8px">Valore del portafoglio</div>
     <div class="big">${eur(v.value)}</div>
     <div class="n ${cls(v.day)}" style="font-size:14px;font-weight:600;margin-top:2px">${arrow(v.day)}${app.hide ? '' : eur(v.day, 2, { signed: true }) + ' '}(${pct(v.dayPct)}) oggi</div>
-    <div class="n" style="font-size:12.5px;color:#b8b8b8;margin-top:6px">Liquidità ${eur(app.cash)} · Totale conto <strong style="color:#fff">${eur(v.value + app.cash)}</strong></div>
+    <div class="n" style="font-size:12.5px;color:#b8b8b8;margin-top:6px">Liquidità ${eur(app.cash)} · Totale conto <strong style="color:#fff">${eur(v.value + app.cash)}</strong></div>${availableLine(false)}
     <div class="stats">
       <div><div class="lbl" style="font-size:9.5px">Latente</div><div class="v ${cls(v.pl)}">${eur(v.pl, 2, { signed: true })}</div><div class="s">${pct(v.plPct, 1)}</div></div>
       <div><div class="lbl" style="font-size:9.5px">Realizzato ${y}</div><div class="v ${cls(fy.result)}">${eur(fy.result, 2, { signed: true })}</div><div class="s">LIFO</div></div>
@@ -1883,7 +1907,7 @@ function viewOpps(f, order) {
       <div><div class="lbl" style="font-size:9.5px">Sotto l'ingresso</div><div class="v">${under} su ${list.length}</div><div class="s">titoli seguiti</div></div>
       <div><div class="lbl" style="font-size:9.5px">Budget</div><div class="v">${eur(tot, 0)}</div><div class="s">${br.length} titoli</div></div>
       <div><div class="lbl" style="font-size:9.5px">Investiti</div><div class="v">${eur(inv, 0)}</div><div class="s">${tot ? pct(inv / tot, 0, false) + ' del budget' : ''}</div></div>
-    </div></header>
+    </div>${availableLine(false)}</header>
   <div class="pad wrap"><div class="cols rev">
   <section class="side-col"><div class="card" style="margin-bottom:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div class="lbl" style="display:flex;align-items:center;gap:2px">Budget <button type="button" class="iconbtn sm" data-info="budget" aria-label="Come si divide il budget">${ICON.info}</button></div>

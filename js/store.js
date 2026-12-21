@@ -280,3 +280,20 @@ export function readLedgerMeta() {
     };
   });
 }
+
+// Legge un record dell'archivio locale di The Ledger (stesso indirizzo web), senza modificarlo.
+export function readLedgerRecord(id) {
+  return new Promise((res) => {
+    let r;
+    try { r = indexedDB.open(LEDGER_DB); } catch { return res(null); }
+    r.onupgradeneeded = () => { try { r.transaction.abort(); } catch {} res(null); };
+    r.onerror = () => res(null);
+    r.onsuccess = () => {
+      const db = r.result;
+      if (!db.objectStoreNames.contains('records')) { db.close(); return res(null); }
+      const g = db.transaction('records', 'readonly').objectStore('records').get(id);
+      g.onsuccess = () => { db.close(); res(g.result || null); };
+      g.onerror = () => { db.close(); res(null); };
+    };
+  });
+}
