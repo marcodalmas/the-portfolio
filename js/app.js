@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE } from './charts.js';
 
-const VERSION = '1.10.0';
+const VERSION = '1.10.1';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -1109,17 +1109,20 @@ function viewMoves(f, p, da, a, tk) {
 // ---------- Altro ----------
 function viewMore(sub) {
   const back = `<a class="back" href="#/altro">${ICON.back}Altro</a>`;
-  if (sub === 'importa') return `<header class="hero">${back}<h1>Importa file</h1></header><div class="pad wrap" style="max-width:760px"><div class="card stack">
+  if (sub === 'importa') return `<header class="hero">${back}<h1>Importa ed esporta</h1></header><div class="pad wrap" style="max-width:760px"><div class="card stack">
     <p style="margin:0;font-size:15px;line-height:1.45">Dalla piattaforma web di DEGIRO, sezione <strong>Attività</strong>, scarica in formato <strong>CSV</strong> le <strong>Transazioni</strong> e l'<strong>Estratto conto</strong>. Puoi caricare anche file che si sovrappongono: i movimenti già presenti vengono saltati.</p>
     <div class="drop" id="drop"><p>Trascina qui i due file CSV (o il file delle opportunità), oppure</p><label class="btn">Scegli i file<input type="file" id="files" multiple></label></div>
-    <div id="imp-out">${app.importMsg || ''}</div></div></div>`;
+    <div id="imp-out">${app.importMsg || ''}</div></div>
+    <div class="card stack" style="margin-top:12px"><div class="lbl">Esporta</div>
+    <p style="margin:0;font-size:14px;line-height:1.45;color:var(--muted)">Scarica la lista delle opportunità com'è adesso (titoli, fondi, ingressi, budget) nello stesso formato <strong>opportunita.json</strong> che si importa qui. Il file non è cifrato: contiene la tua watchlist e il budget.</p>
+    <button type="button" class="btn light block" id="exp-opp" ${app.state.opp.size ? '' : 'disabled'}>Esporta lista Opportunità</button></div></div>`;
   if (sub === 'costi') return viewCosts(back);
   if (sub === 'fisco') return viewTax(back);
   if (sub === 'impostazioni') return viewSettings(back);
   const k = M.keys();
   return `<header class="hero"><div class="top"><span class="brand">Altro</span>${eyeBtn()}</div></header>
   <div class="pad wrap" style="max-width:760px"><div class="card list" style="padding:0 14px">
-    <a href="#/altro/importa"><div class="w"><div class="t1">Importa file</div><div class="t2">Transazioni ed estratto conto DEGIRO, lista delle opportunità · ${esc(lastImportText())}</div></div><span aria-hidden="true">›</span></a>
+    <a href="#/altro/importa"><div class="w"><div class="t1">Importa ed esporta</div><div class="t2">Transazioni ed estratto conto DEGIRO, lista delle opportunità (anche in uscita) · ${esc(lastImportText())}</div></div><span aria-hidden="true">›</span></a>
     <a href="#/grafici"><div class="w"><div class="t1">Grafici</div><div class="t2">Costruisci i tuoi grafici su portafoglio e singoli titoli${app.state.chart.size ? ' · ' + app.state.chart.size + ' salvati' : ''}</div></div><span aria-hidden="true">›</span></a>
     <a href="#/altro/fisco"><div class="w"><div class="t1">Fisco e minus</div><div class="t2">Risultato per anno, minus con scadenza, imposte stimate</div></div><span aria-hidden="true">›</span></a>
     <a href="#/altro/costi"><div class="w"><div class="t1">Costi del broker</div><div class="t2">Commissioni, cambio automatico, canoni</div></div><span aria-hidden="true">›</span></a>
@@ -1200,6 +1203,7 @@ function wireMore(sub) {
     drop.ondragover = (e) => { e.preventDefault(); drop.style.borderColor = 'var(--blue)'; };
     drop.ondragleave = () => { drop.style.borderColor = ''; };
     drop.ondrop = (e) => { e.preventDefault(); drop.style.borderColor = ''; go(e.dataTransfer.files); };
+    const ex = $('#exp-opp'); if (ex) ex.onclick = () => exportOpps();
   }
   if (sub === 'impostazioni') {
     $('#f-keys').onsubmit = async (e) => { e.preventDefault(); const fd = new FormData(e.target); const k = { finnhub: String(fd.get('finnhub') || '').trim(), alphavantage: String(fd.get('alphavantage') || '').trim() }; M.setKeys(k); await saveCfg({ apiKeys: k }); toast('Chiavi salvate su tutti i dispositivi'); refreshAll(true); };
@@ -1242,6 +1246,24 @@ function wireMore(sub) {
     $('#lock').onclick = () => { app.store.lock(); app.state = null; renderLock(); };
     $('#chpw').onclick = () => renderChangePw();
   }
+}
+
+// Esporta la watchlist delle Opportunità nel formato di import (tp-opportunita).
+// Su iPhone usa il foglio di condivisione (Salva su File, Mail, Claude…); altrove scarica il file.
+async function exportOpps() {
+  const keys = ['ticker', 'name', 'fund', 'entry', 'quarter', 'year', 'fundShares', 'crash', 'target', 'budget'];
+  const items = [...app.state.opp.values()].sort((a, b) => String(a.ticker).localeCompare(String(b.ticker)))
+    .map((o) => Object.fromEntries(keys.map((k) => [k, k === 'budget' ? !!o[k] : (o[k] ?? null)])));
+  const data = { kind: 'tp-opportunita', version: 1, exported: new Date().toISOString(), budget: app.state.cfg.budget || 0, items };
+  const name = `opportunita-${M.today()}.json`;
+  const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+  try {
+    const file = new File([blob], name, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+  } catch (er) { if (er && er.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast(`Esportati ${items.length} titoli`);
 }
 
 // Messaggi d'errore della sincronizzazione, in italiano e con il rimedio.
