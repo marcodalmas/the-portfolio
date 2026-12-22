@@ -121,9 +121,10 @@ export function barsH(rows, { diverging = false, color = 'var(--c-1)', label = '
 
 /** Due barre per riga: previsto (blu) e reale (verde), con una linea verticale sul livello previsto
  *  e un tratto che mostra la distanza tra i due. rows: [{ label, a, b, aText, bText, note, href }] */
-export function pairedBars(rows, { aName, bName }) {
-  const max = Math.max(1, ...rows.map((r) => Math.max(r.a || 0, r.b || 0)));
-  return `<div class="legend"><span><i class="box pa"></i>${esc(aName)}</span><span><i class="box pb2"></i>${esc(bName)}</span></div>
+// refName: terzo valore di riferimento (r.ref), segnato sulla barra solo dove è diverso da r.a.
+export function pairedBars(rows, { aName, bName, refName = '' }) {
+  const max = Math.max(1, ...rows.map((r) => Math.max(r.a || 0, r.b || 0, refName ? r.ref || 0 : 0)));
+  return `<div class="legend"><span><i class="box pa"></i>${esc(aName)}</span><span><i class="box pb2"></i>${esc(bName)}</span>${refName ? `<span><i class="vmark ref"></i>${esc(refName)}</span>` : ''}</div>
   <div class="pbars">${rows.map((r) => {
     const A = (r.a || 0) / max * 100, B = (r.b || 0) / max * 100;
     const over = B > A;
@@ -134,8 +135,9 @@ export function pairedBars(rows, { aName, bName }) {
       <i class="pb2" style="width:${Math.max(0.6, B)}%"></i>
       ${Math.abs(A - B) > 0.3 ? `<span class="pgap ${over ? 'over' : ''}" style="left:${Math.min(A, B)}%;width:${Math.abs(A - B)}%"></span>` : ''}
       <span class="pmark" style="left:${A}%"></span>
+      ${refName && r.ref != null && Math.abs(r.ref - (r.a || 0)) / max > 0.004 ? `<span class="pref" style="left:${r.ref / max * 100}%"></span>` : ''}
     </div>
-    <div class="pv">${esc(r.bText)} <span>su ${esc(r.aText)}</span></div>
+    <div class="pv">${esc(r.bText)} <span>su ${esc(r.aText)}</span>${r.pctText ? `<span class="pw"><strong>${esc(r.pctText)}</strong> · ${esc(r.refText)}</span>` : ''}</div>
   </${r.href ? 'a' : 'div'}>`;
   }).join('')}</div>`;
 }

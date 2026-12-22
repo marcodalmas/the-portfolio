@@ -348,3 +348,24 @@ details.rx .xb .kv { padding: 5px 0; }
 .dl i { width: 12px; height: 12px; border-radius: 2px; }
 .dl span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dl small { color: var(--muted); text-align: right; }
+
+/* Pesi del budget */
+.pv { display: flex; gap: 4px; flex-wrap: wrap; }
+.pv .pw { margin-left: auto; } .pv .pw strong { color: var(--ink); }
+.ptrack .pref { position: absolute; top: 0; height: 16px; width: 3px; margin-left: -1.5px; background: #e06a1c; border-radius: 1.5px; box-shadow: 0 0 0 1px #fff; }
+.legend i.vmark.ref { width: 3px; background: #e06a1c; }
+.wtot { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 4px); z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.wsum { display: flex; align-items: baseline; gap: 8px; font-family: var(--sans); font-variant-numeric: tabular-nums; }
+.wsum strong { font-size: 22px; } .wsum span { font-size: 13px; color: var(--muted); } .wsum span.down { color: var(--down); }
+.wr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 12px 14px 4px; border-bottom: 1px solid var(--line2); font-family: var(--sans); font-variant-numeric: tabular-nums; }
+.wr:last-child { border-bottom: 0; }
+.wl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; } .wl span { font-size: 12.5px; color: var(--muted); }
+.wc { display: flex; align-items: center; gap: 4px; }
+.wc button { width: 40px; height: 44px; border: 1px solid #d6d3cb; border-radius: 6px; background: #fff; font-size: 20px; line-height: 1; cursor: pointer; touch-action: manipulation; }
+.wc label { display: flex; align-items: center; height: 44px; width: 84px; padding: 0 8px; border: 1px solid #b9b5aa; border-radius: 6px; background: #fff; }
+.wc input { width: 100%; min-width: 0; border: 0; outline: 0; background: none; text-align: right; font-size: 17px; color: var(--muted); }
+.wc label:focus-within { outline: 2px solid var(--blue); outline-offset: 1px; } .wc label span { color: var(--muted); margin-left: 3px; }
+.wr.pin .wc label { border-color: var(--ink); border-width: 1.5px; } .wr.pin .wc input { color: var(--ink); font-weight: 700; }
+.wf { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted2); }
+.wf i { display: inline-block; width: 3px; height: 12px; border-radius: 1.5px; background: #e06a1c; margin-right: 6px; vertical-align: -1px; }
+.wp { grid-column: 1 / -1; text-align: right; margin-top: -4px; }

@@ -8,7 +8,7 @@ import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE } from './charts.js';
 
-const VERSION = '1.10.1';
+const VERSION = '1.11.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -520,7 +520,7 @@ function render() {
   let html, active = '#/';
   if (!parts.length) html = viewPortfolio();
   else if (parts[0] === 't') html = viewTitle(decodeURIComponent(parts[1]));
-  else if (parts[0] === 'opportunita') { active = '#/opportunita'; html = parts[1] ? viewOppDetail(decodeURIComponent(parts[1])) : viewOpps(params.get('f') || 'tutte', params.get('o') || 'sconto'); }
+  else if (parts[0] === 'opportunita') { active = '#/opportunita'; html = parts[1] === 'pesi' ? viewWeights() : parts[1] ? viewOppDetail(decodeURIComponent(parts[1])) : viewOpps(params.get('f') || 'tutte', params.get('o') || 'sconto'); }
   else if (parts[0] === 'dividendi') { active = '#/dividendi'; html = viewDividends(params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'y' + thisYear()), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
   else if (parts[0] === 'movimenti') { active = '#/movimenti'; html = viewMoves(params.get('f') || 'tutti', params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'tutto'), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
   else if (parts[0] === 'grafici') { active = '#/altro'; html = parts[1] ? viewCbEdit(decodeURIComponent(parts[1])) : viewCharts(); }
@@ -534,7 +534,8 @@ function render() {
   if (parts[0] === 'grafici') wireCharts2(parts[1] ? decodeURIComponent(parts[1]) : '');
   else app.cbDraft = null;
   wireFilters();
-  if (parts[0] === 'opportunita') wireOpps(parts[1] ? decodeURIComponent(parts[1]) : null);
+  if (parts[0] === 'opportunita' && parts[1] === 'pesi') wireWeights();
+  else { app.wDraft = null; if (parts[0] === 'opportunita') wireOpps(parts[1] ? decodeURIComponent(parts[1]) : null); }
   if (app._keepScroll) window.scrollTo(0, scroll); app._keepScroll = false;
 }
 
@@ -1254,7 +1255,7 @@ async function exportOpps() {
   const keys = ['ticker', 'name', 'fund', 'entry', 'quarter', 'year', 'fundShares', 'crash', 'target', 'budget'];
   const items = [...app.state.opp.values()].sort((a, b) => String(a.ticker).localeCompare(String(b.ticker)))
     .map((o) => Object.fromEntries(keys.map((k) => [k, k === 'budget' ? !!o[k] : (o[k] ?? null)])));
-  const data = { kind: 'tp-opportunita', version: 1, exported: new Date().toISOString(), budget: app.state.cfg.budget || 0, items };
+  const data = { kind: 'tp-opportunita', version: 1, exported: new Date().toISOString(), budget: app.state.cfg.budget || 0, weights: budgetPins() || undefined, items };
   const name = `opportunita-${M.today()}.json`;
   const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
   try {
@@ -1288,6 +1289,8 @@ async function importFiles(files) {
         const items = data.items.filter((o) => o && o.ticker).map((o) => ['opp:' + o.ticker, { ...o, ticker: String(o.ticker).toUpperCase() }]);
         await app.store.putMany(items); items.forEach(([id, o]) => app.state.opp.set(o.ticker, o));
         if (data.budget && !app.state.cfg.budget) await saveCfg({ budget: data.budget });
+        const imp = Object.fromEntries(Object.entries(data.weights || {}).map(([k, v]) => [k.toUpperCase(), parsePct(v)]).filter(([, v]) => v != null));
+        if (Object.keys(imp).length && !budgetPins()) await saveCfg({ weights: imp });
         lines.push(`<div class="kv"><span>${esc(f.name)} · Opportunità</span><span>${items.length} titoli</span></div>`);
         addedMv += items.length;
         continue;
@@ -1412,8 +1415,9 @@ const INFO = {
     ${(app.period || '1A') !== 'Tutto' ? '<p>Per i periodi parziali il calcolo parte dal valore del conto all\'inizio del periodo.</p>' : ''}
     ${T.missing > 0 ? `<p><strong>*</strong> Lo storico prezzi è scaricato per ${T.st.have} titoli su ${T.st.total}. Si completa da solo (Alpha Vantage gratuito: 25 richieste al giorno); intanto per i titoli mancanti uso l'ultimo prezzo di acquisto o vendita. Il valore di oggi è sempre esatto.</p>` : ''}`; },
   budget: () => `<h2>Come si divide il budget</h2>
-    <p>Il totale si divide tra i titoli «nel budget» in proporzione a quanto il fondo ha investito in ciascuno (azioni del fondo × prezzo d'ingresso).</p>
-    <p><strong>Previsto</strong> (blu) è la tua quota per quel titolo; <strong>Investito</strong> (verde) è quanto hai speso finora, commissioni comprese. La linea nera segna il livello previsto: il tratteggio mostra quanto manca, in rosso se sei oltre.</p>`,
+    <p><strong>Peso del fondo</strong>: quanto il fondo ha investito in ogni titolo «nel budget» (azioni del fondo × prezzo d'ingresso), in percentuale sul totale. È il riferimento e resta sempre visibile.</p>
+    <p><strong>Peso tuo</strong>: con «Modifica pesi» fissi la percentuale dei titoli che vuoi. Gli altri si dividono il resto in proporzione al fondo, così il totale è sempre 100%.</p>
+    <p><strong>Previsto</strong> (blu) è la tua quota per quel titolo; <strong>Investito</strong> (verde) è quanto hai speso finora, commissioni comprese. La linea nera segna il livello previsto: il tratteggio mostra quanto manca, in rosso se sei oltre. Il segno arancione, quando c'è, è il livello che avresti con il peso del fondo.</p>`,
   sconto: () => `<h2>Distanza dall'ingresso</h2>
     <p>Quanto il prezzo di oggi è lontano dal prezzo d'ingresso stimato del fondo. In verde (−) oggi costa meno di quanto l'ha pagato il fondo; in rosso (+) costa di più.</p>
     <p>Tocca un titolo per i dettagli: quota della società in mano al fondo, minimo e massimo dell'anno, P/E, il tuo obiettivo e quanto investire al prossimo crollo.</p>`,
@@ -1895,12 +1899,80 @@ function oppCalc(o) {
   const row = pos ? app.val.rows.find((r) => r.isin === pos.isin) : null;
   return { q, m, price, disc, fundBets, shareCo, pos, invested: pos ? pos.costEur : 0, value: row ? row.mv : null, dayPct: q.prevClose ? price / q.prevClose - 1 : null, name: m.name || o.name || '' };
 }
+// Pesi del budget. `pins` sono i pesi fissati a mano, in percentuale ({ GOOGL: 40 }): gli altri titoli si dividono
+// il resto in proporzione al fondo, quindi il totale resta 100 anche se un titolo entra o esce dal budget.
+function budgetShares(list, pins) {
+  const sum = list.reduce((a, x) => a + x.bets, 0);
+  const isPin = (x) => pins && Number.isFinite(pins[x.tk]);
+  const fixed = list.filter(isPin), free = list.filter((x) => !isPin(x));
+  const pinSum = fixed.reduce((a, x) => a + pins[x.tk], 0), freeBets = free.reduce((a, x) => a + x.bets, 0);
+  const rest = Math.max(0, 100 - pinSum);
+  // Tutti fissati ma il totale non fa 100 (un titolo è uscito dal budget), oppure fissati oltre 100: riproporziona.
+  const scale = pinSum > 0 && (pinSum > 100 || !free.length) ? 100 / pinSum : 1;
+  const out = new Map();
+  for (const x of list) {
+    const w = isPin(x) ? pins[x.tk] * scale : freeBets ? rest * x.bets / freeBets : rest / free.length;
+    out.set(x.tk, { fund: sum ? x.bets / sum : 0, share: w / 100, pinned: isPin(x) });
+  }
+  return { by: out, pinSum, rest, nFree: free.length, rescaled: Math.abs(scale - 1) > 0.0005 };
+}
+const budgetItems = () => [...app.state.opp.values()].filter((o) => o.budget).map((o) => { const c = oppCalc(o); return { tk: o.ticker, o, c, bets: c.fundBets || 0 }; });
+const budgetPins = () => { const w = app.state.cfg.weights; return w && Object.keys(w).length ? w : null; };
 function budgetRows() {
-  const items = [...app.state.opp.values()].filter((o) => o.budget);
-  const tot = app.state.cfg.budget || 0;
-  const withBets = items.map((o) => ({ o, c: oppCalc(o) }));
-  const sum = withBets.reduce((a, x) => a + (x.c.fundBets || 0), 0);
-  return withBets.map(({ o, c }) => { const share = sum ? (c.fundBets || 0) / sum : 0; return { o, c, share, planned: tot * share, delta: tot * share - c.invested }; }).sort((a, b) => b.planned - a.planned);
+  const list = budgetItems(), tot = app.state.cfg.budget || 0, sh = budgetShares(list, budgetPins());
+  return list.map(({ tk, o, c }) => { const { share, fund, pinned } = sh.by.get(tk); return { o, c, share, fund, pinned, planned: tot * share, fundPlanned: tot * fund, delta: tot * share - c.invested }; }).sort((a, b) => b.planned - a.planned);
+}
+// Pagina per fissare i pesi a mano. La bozza resta in app.wDraft finché non salvi o esci.
+const parsePct = (x) => { const t = String(x ?? '').trim().replace('%', '').replace(',', '.'); if (!t) return null; const v = Number(t); return Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v * 10) / 10)) : null; };
+const pTxt = (w) => fmt(w * 100, 1).replace(/,0$/, '');
+function viewWeights() {
+  const list = budgetItems(), tot = app.state.cfg.budget || 0;
+  const head = `<header class="hero"><a class="back" href="#/opportunita">${ICON.back}Opportunità</a><h1>Pesi del budget</h1></header>`;
+  if (!list.length) return head + '<div class="pad wrap" style="max-width:760px"><div class="card"><p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p></div></div>';
+  if (!app.wDraft) app.wDraft = Object.fromEntries(Object.entries(budgetPins() || {}).filter(([k]) => list.some((x) => x.tk === k)));
+  const sh = budgetShares(list, null);
+  list.sort((a, b) => b.bets - a.bets);
+  return head + `<div class="pad wrap" style="max-width:760px">
+    <div class="card wtot"><div><div class="lbl">Totale</div><div class="wsum" id="w-sum" role="status"></div></div><button type="button" class="btn" id="w-save">Salva</button></div>
+    <p class="note" style="margin:0 4px 10px">Scrivi il peso che vuoi: quel titolo resta fissato e gli altri si dividono il resto in proporzione al fondo.</p>
+    <div class="card" style="padding:0">${list.map(({ tk, c }) => { const f = sh.by.get(tk).fund; return `<div class="wr" data-w="${esc(tk)}">
+      <div class="wl"><strong>${esc(tk)}</strong> <span>${esc(c.name)}</span></div>
+      <div class="wc"><button type="button" data-step="-1" aria-label="Riduci ${esc(tk)} di un punto">−</button><label><input inputmode="decimal" autocomplete="off" aria-label="Peso di ${esc(tk)} in percentuale"><span>%</span></label><button type="button" data-step="1" aria-label="Aumenta ${esc(tk)} di un punto">+</button></div>
+      <div class="wf"><span><i></i>Fondo <strong>${pTxt(f)}%</strong>${tot ? ' · ' + eur(tot * f, 0) : ''}</span><span class="wy"></span></div>
+      <div class="wp"><button type="button" class="more" data-pin></button></div></div>`; }).join('')}</div>
+    <button type="button" class="btn light block" id="w-reset" style="margin-top:10px">Torna ai pesi del fondo</button></div>`;
+}
+function wireWeights() {
+  const list = budgetItems(), tot = app.state.cfg.budget || 0, D = app.wDraft; if (!list.length || !D) return;
+  const rows = [...document.querySelectorAll('[data-w]')];
+  let cur = null;
+  const paint = (skip) => {
+    cur = budgetShares(list, D);
+    const over = cur.pinSum > 100.05, short = !cur.nFree && cur.pinSum < 99.95;
+    for (const r of rows) {
+      const tk = r.dataset.w, x = cur.by.get(tk), w = x.pinned ? D[tk] / 100 : x.share, inp = r.querySelector('input');
+      if (inp !== skip) inp.value = pTxt(w);
+      r.classList.toggle('pin', x.pinned);
+      r.querySelector('.wy').innerHTML = tot ? `Tuo <strong>${eur(tot * w, 0)}</strong>` : '';
+      const b = r.querySelector('[data-pin]'); b.textContent = x.pinned ? 'Fissato · rendi automatico' : 'Automatico · fissa'; b.setAttribute('aria-pressed', x.pinned);
+    }
+    const bad = over || short, sum = over || short ? cur.pinSum : 100;
+    $('#w-sum').innerHTML = `<strong class="${bad ? 'down' : ''}">${pTxt(sum / 100)}%</strong><span class="${bad ? 'down' : ''}">${over ? 'togli ' + pTxt(sum / 100 - 1) + ' punti' : short ? 'mancano ' + pTxt(1 - sum / 100) + ' punti' : Object.keys(D).length ? `${Object.keys(D).length} fissat${Object.keys(D).length === 1 ? 'o' : 'i'}, ${cur.nFree} automatic${cur.nFree === 1 ? 'o' : 'i'}` : 'come il fondo'}</span>`;
+    $('#w-save').disabled = bad; $('#w-reset').disabled = !Object.keys(D).length;
+  };
+  for (const r of rows) {
+    const tk = r.dataset.w, inp = r.querySelector('input');
+    const now = () => D[tk] ?? Math.round(cur.by.get(tk).share * 1000) / 10;
+    inp.onfocus = () => inp.select();
+    inp.oninput = () => { const v = parsePct(inp.value); if (v == null) delete D[tk]; else D[tk] = v; paint(inp); };
+    inp.onblur = () => paint();
+    inp.onkeydown = (e) => { if (e.key === 'Enter') inp.blur(); };
+    r.querySelectorAll('[data-step]').forEach((b) => b.onclick = () => { const s = Number(b.dataset.step), v = now(); D[tk] = Math.min(100, Math.max(0, s > 0 ? Math.floor(v + 1e-6) + 1 : Math.ceil(v - 1e-6) - 1)); paint(); });
+    r.querySelector('[data-pin]').onclick = () => { if (tk in D) delete D[tk]; else D[tk] = now(); paint(); };
+  }
+  $('#w-reset').onclick = () => { for (const k of Object.keys(D)) delete D[k]; paint(); };
+  $('#w-save').onclick = async () => { await saveCfg({ weights: Object.keys(D).length ? { ...D } : null }); toast('Pesi salvati'); location.hash = '#/opportunita'; };
+  paint();
 }
 function viewOpps(f, order) {
   const list = [...app.state.opp.values()].map((o) => ({ o, c: oppCalc(o) }));
@@ -1934,7 +2006,7 @@ function viewOpps(f, order) {
   <section class="side-col"><div class="card" style="margin-bottom:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div class="lbl" style="display:flex;align-items:center;gap:2px">Budget <button type="button" class="iconbtn sm" data-info="budget" aria-label="Come si divide il budget">${ICON.info}</button></div>
     <label class="n" style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px">Totale € <input id="budget" inputmode="decimal" value="${tot ? fmt(tot, 0) : ''}" aria-label="Budget totale in euro" style="width:96px;height:34px;text-align:right;border:1px solid #b9b5aa;border-radius:4px;padding:0 8px;font-family:var(--sans)"></label></div>
-    ${br.length ? pairedBars(br.map((x) => ({ label: x.o.ticker, a: x.planned, b: x.c.invested, aText: eur(x.planned, 0), bText: eur(x.c.invested, 0), note: x.delta > 0.5 ? 'mancano ' + eur(x.delta, 0) : x.delta < -0.5 ? 'oltre di ' + eur(-x.delta, 0) : 'in linea', href: '#/opportunita/' + encodeURIComponent(x.o.ticker) })), { aName: 'Previsto', bName: 'Investito' }) : '<p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p>'}
+    ${br.length ? pairedBars(br.map((x) => ({ label: x.o.ticker, a: x.planned, b: x.c.invested, aText: eur(x.planned, 0), bText: eur(x.c.invested, 0), ref: x.fundPlanned, refText: `fondo ${pTxt(x.fund)}%`, pctText: pTxt(x.share) + '%', note: x.delta > 0.5 ? 'mancano ' + eur(x.delta, 0) : x.delta < -0.5 ? 'oltre di ' + eur(-x.delta, 0) : 'in linea', href: '#/opportunita/' + encodeURIComponent(x.o.ticker) })), { aName: 'Previsto', bName: 'Investito', refName: budgetPins() ? 'Peso del fondo' : '' }) + `<a class="btn light block" href="#/opportunita/pesi" style="margin-top:14px">${ICON.edit}Modifica pesi</a>` : '<p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p>'}
   </div></section>
   <section>
     ${(() => { const open = app.filtOpen === '#/opportunita'; const n = (f !== 'tutte' ? 1 : 0) + (order !== 'sconto' ? 1 : 0);
@@ -1966,6 +2038,7 @@ function viewOppDetail(tk) {
     <div class="kv"><span>Distanza dal prezzo d'ingresso</span><strong class="${c.disc > 0 ? 'up' : c.disc < 0 ? 'down' : ''}">${c.disc == null ? '—' : c.disc > 0 ? 'sconto ' + pct(c.disc, 1, false) : 'sopra di ' + pct(-c.disc, 1, false)}</strong></div>
     <div class="kv"><span>Investito dal fondo (stima)</span><strong>${c.fundBets ? cur(c.fundBets / 1e6, 'USD', 0) + ' mln' : '—'}</strong></div>
     <div class="kv"><span>Quota della società</span><strong>${c.shareCo != null ? pct(c.shareCo, 2, false) : '—'}</strong></div>
+    ${(() => { const b = o.budget && budgetRows().find((x) => x.o.ticker === o.ticker); return b ? `<div class="kv"><span>Peso nel budget</span><strong>${pTxt(b.share)}% · fondo ${pTxt(b.fund)}%</strong></div>` : ''; })()}
     <div class="lbl" style="margin-top:12px">Ultime 52 settimane</div>
     ${rangeBar({ lo: m.lo52, hi: m.hi52, price: c.price, entry: o.entry, fmt: (v) => fmt(v, 2) }) || '<p class="note">Dato non ancora disponibile.</p>'}
     <div class="legend"><span><i class="box" style="background:#121212"></i>prezzo</span><span><i class="box in"></i>ingresso del fondo</span></div>
