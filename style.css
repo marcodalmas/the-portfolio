@@ -101,6 +101,11 @@ h2.sec { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 600
 .cards2 > .card + .card::before { content: ''; position: absolute; left: -14px; top: 12px; bottom: 0; border-left: 1px solid var(--line); }
 .cards2 .kv { font-size: 14.5px; gap: 8px; }
 .kv + .ct, .cards2 + .ct { margin-top: 28px !important; }
+/* Dividendi e minus in prima pagina: una cifra principale e sotto una riga per dato. Sul telefono uno sotto l'altro. */
+.sum2 > .card { display: block; color: var(--ink); } .sum2 .fig { font-size: 32px; margin-top: 10px; } .sum2 .csub { margin: 4px 0 8px; }
+.sum2 .ct { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; } .sum2 .ct em { font: 500 14px var(--sans); letter-spacing: 0; color: var(--blue); white-space: nowrap; }
+.cards2.sum2 .kv { font-size: 15px; padding: 10px 0; }
+@media (max-width: 699px) { .cards2.sum2 { grid-template-columns: 1fr; gap: 34px; } .sum2 > .card + .card::before { display: none; } }
 form .cards2, form.cards2 { gap: 12px 14px; }
 .grid2 { display: grid; grid-template-columns: 1fr; gap: 34px; }
 .grid2 .card + .card { margin-top: 0; }

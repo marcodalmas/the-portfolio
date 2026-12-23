@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.1.6';
+const VERSION = '2.1.7';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -654,16 +654,22 @@ function viewPortfolio() {
     </div>
     <p class="note" style="">Nel tracciato dei 12 mesi il tratteggio è il tuo prezzo medio. P/L lordo in euro: costo LIFO al cambio BCE del giorno d'acquisto, con commissioni e cambio automatico. ${v.rows.some((r) => r.price == null) ? 'Per alcuni titoli manca il prezzo: imposta la chiave Finnhub in Altro → Impostazioni.' : ''}</p>
   </section>
-  <section class="cards2" style="margin-top:34px">
-    <a class="card" href="#/dividendi" style="color:var(--ink);display:block">
-      <div class="ct">Dividendi ${y}</div>
-      <div class="fig" style="font-size:27px;margin-top:6px">${ds.d ? eur(ds.d.grossEur) : '—'}</div>
-      <div class="n muted" style="font-size:13.5px;line-height:1.45">${[ds.d ? 'lordi, ' + cur(ds.d.gross, 'USD', 0, { mask: true }) : 'lordi', ds.d ? eur(ds.d.netEur, 0) + ' accreditati' : '', ds.expEur ? 'rendimento ' + pct(ds.expEur / v.value, 2, false) : '', ds.up ? 'prossimo: ' + esc(ds.up.ticker) + ', ' + dIt(ds.up.pay) : ''].filter(Boolean).join('<br>')}</div>
+  <section class="cards2 sum2" style="margin-top:34px">
+    <a class="card" href="#/dividendi">
+      <div class="ct">Dividendi ${y}<em>Tutti ›</em></div>
+      <div class="fig">${ds.d ? eur(ds.d.grossEur) : '—'}</div>
+      <div class="csub">${ds.d ? `Lordi, pari a ${cur(ds.d.gross, 'USD', 0, { mask: true })}` : 'Nessuno finora'}</div>
+      ${ds.d ? `<div class="kv"><span>Accreditati</span><strong>${eur(ds.d.netEur)}</strong></div>` : ''}
+      ${ds.expEur ? `<div class="kv"><span>Rendimento annuo</span><strong>${pct(ds.expEur / v.value, 2, false)}</strong></div>` : ''}
+      ${ds.up ? `<div class="kv"><span>Prossimo</span><strong>${esc(ds.up.ticker)}, ${dIt(ds.up.pay)}</strong></div>` : ''}
     </a>
-    <a class="card" href="#/altro/fisco" style="color:var(--ink);display:block">
-      <div class="ct">Minus da usare</div>
-      <div class="fig down" style="font-size:27px;margin-top:6px">${eur(res.minusTotal)}</div>
-      <div class="n muted" style="font-size:13.5px;line-height:1.45">${res.minus.map((p) => `${app.hide ? '•••' : fmt(p.left, 0) + ' €'} scade ${p.expires}`).join('<br>') || 'nessuna'}</div>
+    <a class="card" href="#/altro/fisco">
+      <div class="ct">Minus da usare<em>Fisco ›</em></div>
+      <div class="fig">${res.minusTotal > 0.005 ? eur(res.minusTotal) : 'Nessuna'}</div>
+      <div class="csub">${res.minusTotal > 0.005 ? 'Si scalano dalle prossime plusvalenze' : fy.used > 0.005 ? `Le hai usate tutte nel ${y}` : 'Niente da scalare dalle plusvalenze'}</div>
+      ${res.minus.map((p) => `<div class="kv"><span>Scade a fine ${p.expires}</span><strong>${eur(p.left)}</strong></div>`).join('')}
+      ${fy.used > 0.005 ? `<div class="kv"><span>Usate nel ${y}</span><strong>${eur(fy.used)}</strong></div>` : ''}
+      ${fy.taxable > 0.005 ? `<div class="kv"><span>Plusvalenze da tassare</span><strong>${eur(fy.taxable)}</strong></div><div class="kv"><span>Imposta stimata (26%)</span><strong>${eur(fy.tax)}</strong></div>` : ''}
     </a>
   </section></div>${analysisBlock()}</div>`;
 }
@@ -1174,7 +1180,7 @@ function viewTax(back) {
   const f = app.res.fiscal; const ys = Object.keys(f).sort().reverse(); const ov = app.state.cfg.realizedOverride || {};
   const mode = app.state.cfg.taxMode || 'netto';
   return `<header class="hero">${back}<h1>Fisco e minus</h1>
-  <div class="stats"><div><div class="lbl">Minus da usare</div><div class="v down">${eur(app.res.minusTotal)}</div></div><div><div class="lbl">Realizzato ${thisYear()}</div><div class="v ${cls((f[thisYear()] || {}).result)}">${eur((f[thisYear()] || {}).result || 0, 2, { signed: true })}</div></div><div><div class="lbl">Imposte ${thisYear()}</div><div class="v">${eur(((f[thisYear()] || {}).tax || 0) + ((app.res.div[thisYear()] || { tax: {} }).tax[mode] || 0))}</div></div></div></header>
+  <div class="stats"><div><div class="lbl">Minus da usare</div><div class="v">${eur(app.res.minusTotal)}</div></div><div><div class="lbl">Realizzato ${thisYear()}</div><div class="v ${cls((f[thisYear()] || {}).result)}">${eur((f[thisYear()] || {}).result || 0, 2, { signed: true })}</div></div><div><div class="lbl">Imposte ${thisYear()}</div><div class="v">${eur(((f[thisYear()] || {}).tax || 0) + ((app.res.div[thisYear()] || { tax: {} }).tax[mode] || 0))}</div></div></div></header>
   <div class="pad wrap" style="max-width:760px">
   <div class="card"><div class="ct">Minus da riportare</div>${app.res.minus.map((p) => `<div class="kv"><span>Dal ${p.year} · utilizzabile fino al 31/12/${p.expires}</span><strong class="down">${eur(p.left)}</strong></div>`).join('') || '<p class="note">Nessuna.</p>'}</div>
   ${ys.map((y) => { const x = f[y]; const d = app.res.div[y]; return `<div class="card"><div class="ct">${y}</div>
