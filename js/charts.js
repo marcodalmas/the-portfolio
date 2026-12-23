@@ -43,7 +43,7 @@ function dateLabels(xs, X, xfmt, W, R, H) {
  * Grafico a linee nel tempo.
  * opts: { xs: ['YYYY-MM-DD'], series: [{ name, values: [n], color, dash, area }], yfmt(v), xfmt(d), capfmt(i) → html,
  *         markers: [{ x: 'YYYY-MM-DD', y, kind: 'buy'|'sell', title }], hlines: [{ y, label, color, dash }], height, label }
- * I nomi stanno nella legenda sotto il grafico, così le linee usano tutta la larghezza.
+ * I nomi delle serie stanno nella didascalia, accanto ai valori. Medie, acquisti e vendite hanno una legenda subito sotto, sempre sopra il grafico.
  */
 export function lineChart(opts) {
   const id = 'ch' + (++uid);
@@ -75,7 +75,7 @@ export function lineChart(opts) {
     if (s.area) areas.push(`<path d="${d} L${X(xs[lastI]).toFixed(1)} ${base} L${X(xs[first]).toFixed(1)} ${base} Z" fill="${s.color}" opacity="${s.areaOp || 0.1}"/>`);
     lines.push(`<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.dash ? 1.75 : si === 0 || S.length > 3 ? 2.5 : 2}" ${s.dash ? 'stroke-dasharray="1.5 4"' : ''} stroke-linejoin="round" stroke-linecap="round"/>`);
     const ex = X(xs[lastI]), ey = Y(s.values[lastI]);
-    if (!s.dash) ends.push(`<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="4" fill="${s.color}" stroke="#fff" stroke-width="1.5"/>`);
+    if (!s.dash) ends.push(`<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="3.75" fill="${s.color}"/>`);
   });
   // Fascia tra due serie: verde dove la prima sta sopra la seconda, rossa dove sta sotto.
   if (opts.band) {
@@ -95,16 +95,16 @@ export function lineChart(opts) {
   registry.set(id, { opts, X, Y, W, H, L, R, T, B });
   const mkLeg = (opts.markers || []).length ? '<span><b class="mk buy"></b>acquisti</span><span><b class="mk sell"></b>vendite</span>' : '';
   const key = (name, color, dash) => `<span><i style="border-color:${color};${dash ? 'border-top-style:dotted' : ''}"></i>${esc(name)}</span>`;
-  const keys = [...(S.length > 1 ? S.slice().sort((a, b) => !!a.dash - !!b.dash).map((s) => key(s.name, s.color, s.dash)) : []), ...hls.map((h) => key(h.label, h.color, true))].join('');
+  const keys = hls.map((h) => key(h.label, h.color, true)).join('');
   const legend = keys || mkLeg ? `<div class="legend">${keys}${mkLeg}</div>` : '';
   return `<div class="chart" data-chart="${id}">
-    <div class="cap" id="${id}-cap" aria-live="polite">${opts.capfmt(n - 1)}</div>
+    <div class="cap" id="${id}-cap" aria-live="polite">${opts.capfmt(n - 1)}</div>${legend}
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || '')}" style="width:100%;height:auto;display:block;overflow:visible">
-      ${ax.grid}${areas.join('')}${hl}${lines.join('')}${mk}${ends.join('')}${ax.labels}${dateLabels(xs, X, opts.xfmt, W, R, H)}
+      ${ax.grid}${areas.join('')}${hl}${lines.join('')}${ends.join('')}${mk}${ax.labels}${dateLabels(xs, X, opts.xfmt, W, R, H)}
       <line class="cx" x1="0" x2="0" y1="${T - 8}" y2="${H - B}" style="display:none"/>
       <g class="cdots"></g>
       <rect x="${L}" y="0" width="${W - L - R}" height="${H - B}" fill="transparent" class="chit"/>
-    </svg>${legend}</div>`;
+    </svg></div>`;
 }
 
 // Collega il passaggio del dito/mouse a tutti i grafici a linee nella pagina.
@@ -238,11 +238,10 @@ export function barChart(opts) {
   const step = Math.max(1, Math.ceil(n / 6));
   const xl = opts.labels.map((l, i) => (i % step ? '' : `<text x="${(L + i * slot + slot / 2).toFixed(1)}" y="${H - 5}" class="ct" text-anchor="middle">${esc(l)}</text>`)).join('');
   registry.set(id, { bar: true, opts, n, L, R, slot, W });
-  const legend = S.length > 1 ? `<div class="legend">${S.map((s) => `<span><i class="box" style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>` : '';
   return `<div class="chart" data-chart="${id}">
     <div class="cap" id="${id}-cap" aria-live="polite">${opts.capfmt(n - 1)}</div>
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || '')}" style="width:100%;height:auto;display:block;overflow:visible"><rect class="chl" x="0" y="${T}" width="0" height="${H - T - B}" fill="#121212" fill-opacity=".06" style="display:none"/>${ax.grid}${bars}${ax.labels}<line x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" class="cg z"/>${xl}
-      <rect x="${L}" y="0" width="${W - L - R}" height="${H - B}" fill="transparent" class="chit"/></svg>${legend}</div>`;
+      <rect x="${L}" y="0" width="${W - L - R}" height="${H - B}" fill="transparent" class="chit"/></svg></div>`;
 }
 
 /** Ciambella per le composizioni (poche fette; le più piccole vanno in "Altri"). rows: [{ label, value, color }] */

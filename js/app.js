@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.1.4';
+const VERSION = '2.1.5';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -1394,7 +1394,8 @@ function trendChart(T, w, h) {
       ...(bench ? [{ name: 'S&P 500', values: bench.values, color: C.alt }] : []),
     ],
     band: [0, 1], yfmt: kfmt, xfmt: (d) => { const [y, m] = d.split('-'); return MESI[Number(m) - 1] + (long ? " '" + y.slice(2) : ''); },
-    capfmt: (i) => { const p = sel[i]; return `<strong>${dShort(p.d)}</strong><span class="ci"><i style="background:${C.main}"></i>${eur(p.total, 0)}</span>${bench ? `<span class="ci"><i style="background:${C.alt}"></i>${eur(bench.values[i], 0)}</span>` : ''}<span class="ci"><i style="background:${C.ref}"></i>${eur(p.deposits, 0)}${p.missing.length ? '*' : ''}</span>`; },
+    capfmt: (i) => { const p = sel[i], it = (v, name, color, dash) => `<span class="cv"><b>${v}</b><span><i style="border-color:${color}${dash ? ';border-top-style:dotted' : ''}"></i>${name}</span></span>`;
+      return `<strong class="cd">${dShort(p.d)}</strong>${it(eur(p.total, 0), 'Il tuo conto', C.main)}${bench ? it(eur(bench.values[i], 0), 'S&amp;P 500', C.alt) : ''}${it(eur(p.deposits, 0) + (p.missing.length ? '*' : ''), 'Versati', C.ref, true)}`; },
   });
 }
 const periodChips = (key) => `<div class="chips seg" role="group" aria-label="Periodo">${PERIODS.map(([k]) => `<button type="button" class="chip ${k === key ? 'on' : ''}" data-period="${k}" aria-pressed="${k === key}">${k}</button>`).join('')}</div>`;
@@ -1764,7 +1765,8 @@ function cbChart(spec, w, h) {
       : barsH(D.rows.map((r) => ({ label: r.label, sub: r.sub || (m.neg ? '' : pct(r.value / tot, 1, false)), value: r.value, text: eur(r.value, 0, { signed: !!m.neg }), href: r.isin ? '#/t/' + encodeURIComponent(r.isin) : null })), { diverging: !!m.neg, label: m.l });
     return `<p class="note" style="margin:0 0 8px">${esc(D.when)}</p>${body}${notes}`;
   }
-  const capItems = (i) => D.series.map((s) => (s.values[i] == null ? '' : `<span class="ci"><i style="background:${s.color}"></i>${esc(s.name)} ${D.F.cap(s.values[i], isinOf(s))}</span>`)).filter(Boolean).join('');
+  // I nomi restano sempre, anche senza valore in quella data: la didascalia fa da legenda.
+  const capItems = (i) => D.series.map((s) => `<span class="ci"><i style="background:${s.color}"></i>${esc(s.name)}${s.values[i] == null ? '' : ' ' + D.F.cap(s.values[i], isinOf(s))}</span>`).join('');
   if (type === 'line' || type === 'area') {
     const long = cbDays(D.xs[0], D.xs[D.xs.length - 1]) > 300;
     return lineChart({ xs: D.xs, width: w, height: h, label: m.l,
