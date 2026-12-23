@@ -189,10 +189,10 @@ export class Store {
     await this.rawPut({ id, updated: Date.now(), deleted: true, iv, ct, dirty: 1 });
   }
 
-  // Decifra tutto: restituisce una mappa per tipo (prefisso dell'id: tx, mv, sec, cfg).
+  // Decifra tutto: restituisce una mappa per tipo (prefisso dell'id: tx, mv, sec, cfg; per Big Investors inv, q13, inp, iev, npt, qpx, cmap).
   async loadState() {
     const recs = await this.rawAll();
-    const state = { tx: new Map(), mv: new Map(), sec: new Map(), opp: new Map(), chart: new Map(), cfg: {} };
+    const state = { tx: new Map(), mv: new Map(), sec: new Map(), opp: new Map(), chart: new Map(), inv: new Map(), q13: new Map(), inp: new Map(), iev: new Map(), npt: new Map(), qpx: new Map(), cmap: new Map(), cfg: {} };
     for (const r of recs) {
       if (r.deleted) continue;
       let obj;

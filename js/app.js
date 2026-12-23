@@ -7,8 +7,9 @@ import * as M from './market.js';
 import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE } from './charts.js';
+import { bigInvestors } from './bigview.js';
 
-const VERSION = '1.11.0';
+const VERSION = '1.12.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -256,8 +257,10 @@ async function enter() {
   refreshAll();
 }
 
+const BI = bigInvestors({ app, M, $, esc, fmt, cur, pct, clsP, dShort, ICON, toast, undoToast, syncSoon, render, softRender, barChart, cw, openSheet, parseNum: (x) => parseNum(x) });
+
 async function reload() {
-  app.state = await app.store.loadState();
+  app.state = await app.store.loadState(); BI.reset();
   // Chiavi dei dati di mercato: salvate anche nell'archivio cifrato, così arrivano su tutti i dispositivi.
   const k = app.state.cfg.apiKeys, loc = M.keys();
   if (k && ((k.finnhub && !loc.finnhub) || (k.alphavantage && !loc.alphavantage))) M.setKeys({ finnhub: loc.finnhub || k.finnhub || '', alphavantage: loc.alphavantage || k.alphavantage || '' });
@@ -423,6 +426,7 @@ async function backgroundUpdates(held) {
       await M.updateHistory(held, pastTickers(), refresh);
     })().catch(() => {});
     await Promise.all([finn, alpha]);
+    await BI.tick().catch(() => {});
   } finally { bgRunning = false; }
 }
 // Ridisegna senza disturbare: non mentre stai scrivendo in un campo, e senza spostare la pagina.
@@ -521,6 +525,7 @@ function render() {
   if (!parts.length) html = viewPortfolio();
   else if (parts[0] === 't') html = viewTitle(decodeURIComponent(parts[1]));
   else if (parts[0] === 'opportunita') { active = '#/opportunita'; html = parts[1] === 'pesi' ? viewWeights() : parts[1] ? viewOppDetail(decodeURIComponent(parts[1])) : viewOpps(params.get('f') || 'tutte', params.get('o') || 'sconto'); }
+  else if (parts[0] === 'investitori') { active = '#/opportunita'; html = BI.view(parts, params); }
   else if (parts[0] === 'dividendi') { active = '#/dividendi'; html = viewDividends(params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'y' + thisYear()), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
   else if (parts[0] === 'movimenti') { active = '#/movimenti'; html = viewMoves(params.get('f') || 'tutti', params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'tutto'), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
   else if (parts[0] === 'grafici') { active = '#/altro'; html = parts[1] ? viewCbEdit(decodeURIComponent(parts[1])) : viewCharts(); }
@@ -530,6 +535,7 @@ function render() {
   $('#root').innerHTML = shell(active, html);
   wire();
   if (parts[0] === 't') wireTitle(decodeURIComponent(parts[1]));
+  if (parts[0] === 'investitori') BI.wire(parts, params);
   if (parts[0] === 'altro') wireMore(parts[1] || '');
   if (parts[0] === 'grafici') wireCharts2(parts[1] ? decodeURIComponent(parts[1]) : '');
   else app.cbDraft = null;
@@ -1124,6 +1130,7 @@ function viewMore(sub) {
   return `<header class="hero"><div class="top"><span class="brand">Altro</span>${eyeBtn()}</div></header>
   <div class="pad wrap" style="max-width:760px"><div class="card list" style="padding:0 14px">
     <a href="#/altro/importa"><div class="w"><div class="t1">Importa ed esporta</div><div class="t2">Transazioni ed estratto conto DEGIRO, lista delle opportunità (anche in uscita) · ${esc(lastImportText())}</div></div><span aria-hidden="true">›</span></a>
+    <a href="#/investitori"><div class="w"><div class="t1">Big Investors</div><div class="t2">Portafogli dei grandi investitori dai depositi SEC${app.state.inp.size ? ' · ' + app.state.inp.size + ' da confermare' : ''}</div></div><span aria-hidden="true">›</span></a>
     <a href="#/grafici"><div class="w"><div class="t1">Grafici</div><div class="t2">Costruisci i tuoi grafici su portafoglio e singoli titoli${app.state.chart.size ? ' · ' + app.state.chart.size + ' salvati' : ''}</div></div><span aria-hidden="true">›</span></a>
     <a href="#/altro/fisco"><div class="w"><div class="t1">Fisco e minus</div><div class="t2">Risultato per anno, minus con scadenza, imposte stimate</div></div><span aria-hidden="true">›</span></a>
     <a href="#/altro/costi"><div class="w"><div class="t1">Costi del broker</div><div class="t2">Commissioni, cambio automatico, canoni</div></div><span aria-hidden="true">›</span></a>
@@ -1976,7 +1983,7 @@ function wireWeights() {
 }
 function viewOpps(f, order) {
   const list = [...app.state.opp.values()].map((o) => ({ o, c: oppCalc(o) }));
-  const head = `<header class="hero"><div class="top"><span class="brand">Opportunità</span>${eyeBtn()}</div>`;
+  const head = `<header class="hero"><div class="top"><span class="brand">Opportunità</span>${eyeBtn()}</div>${BI.tabs('o')}`;
   if (!list.length) return head + `</header><div class="pad wrap" style="max-width:760px"><div class="card stack"><p style="margin:0;font-size:15px;line-height:1.45">Qui segui i titoli comprati dai grandi fondi e quanto il prezzo è lontano dal loro ingresso. Per caricare la tua lista, importa il file <strong>opportunita.json</strong> da Altro → Importa, oppure aggiungi un titolo a mano.</p>
     <a class="btn block" href="#/altro/importa">Importa la lista</a><a class="btn light block" href="#/opportunita/nuovo">Aggiungi un titolo</a></div></div>`;
   const under = list.filter((x) => x.c.disc != null && x.c.disc > 0).length;

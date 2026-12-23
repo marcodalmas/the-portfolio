@@ -93,6 +93,19 @@ export class Sync {
     return r.status === 204 ? null : r.json().catch(() => null);
   }
 
+  // Big Investors: chiama la funzione «big-investors» del progetto, che legge gli archivi pubblici della SEC.
+  async fn(body) {
+    const token = await this._token();
+    let r;
+    try { r = await fetch(`${this.cfg.url}/functions/v1/big-investors`, { method: 'POST', headers: { apikey: this.cfg.key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+    catch { const e = new Error('La funzione «big-investors» non risponde: controlla la connessione e che sia installata su Supabase.'); e.code = 'nofn'; throw e; }
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404) { const e = new Error('La funzione «big-investors» non è ancora installata su Supabase.'); e.code = 'nofn'; throw e; }
+    if (r.status === 401) throw new Error('Supabase rifiuta l’accesso alla funzione. Se succede sempre, nella pagina della funzione disattiva «Verify JWT»: il controllo dell’accesso lo fa già la funzione.');
+    if (!r.ok) throw new Error(j.error || `Errore ${r.status}`);
+    return j;
+  }
+
   async remoteMeta() {
     const rows = await this._rest(`${TABLE}?id=eq.__meta&select=ct`);
     return rows && rows[0] ? JSON.parse(rows[0].ct) : null;

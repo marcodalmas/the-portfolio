@@ -35,6 +35,24 @@ Inseriscile in Altro → Impostazioni: si salvano cifrate nel tuo archivio e, co
 
 Gli aggiornamenti successivi sono semplici: scarichi di nuovo i due CSV (anche solo le ultime settimane) e li importi. I movimenti già presenti vengono saltati.
 
+## Big Investors
+
+In Opportunità → Big Investors segui i portafogli dei grandi investitori dai loro depositi alla SEC.
+
+**Installazione (una volta sola).** Su Supabase, nel progetto di The Ledger: Edge Functions → Deploy a new function → Via Editor → nome **big-investors** → incolla il contenuto di `supabase/functions/big-investors/index.ts` → Deploy. La funzione legge solo archivi pubblici (SEC EDGAR e OpenFIGI), non tocca le tabelle e risponde solo a chi ha fatto l'accesso.
+
+**Documenti letti**
+
+- **13F-HR** e rettifiche **13F-HR/A**: posizioni di fine trimestre, anche quelle rese pubbliche in ritardo.
+- **Form 3, 4 e 5**: operazioni con data e prezzo effettivo, per chi supera il 10% di una società.
+- **13D e 13G**: quote oltre il 5%.
+- **N-PORT**: portafoglio completo di un fondo americano, compresi i titoli fuori dagli USA.
+- **10-K, 10-Q, 8-K, N-CSR**: elencati con il collegamento all'originale.
+
+**Prezzo medio d'acquisto.** È una stima, perché il 13F non dice quanto è stato pagato. Per ogni acquisto si usa, nell'ordine: il prezzo dei Form 4; la media settimanale del trimestre; la media tra inizio e fine trimestre; il prezzo di fine trimestre. Le vendite non cambiano il medio, i frazionamenti sono corretti. Per le azioni comprate prima dei dati disponibili il prezzo iniziale si può scrivere a mano.
+
+**Nuovi 13F**: su conferma (predefinito) o in automatico, da scegliere per ogni investitore in Opzioni. Il controllo avviene all'apertura dell'app.
+
 ## Collegamento con The Ledger
 
 The Portfolio pubblica nel proprio archivio cifrato i dati che servono al bilancio di The Ledger: dividendi e ritenute, vendite con plus/minusvalenza, costi del broker, versamenti e, una volta al giorno, il valore dei titoli ai prezzi di chiusura dell'ultimo giorno di borsa concluso. The Ledger li legge (dallo stesso dispositivo o dal database) e li mette nel conto economico e nella riserva di valutazione.
