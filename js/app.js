@@ -6,10 +6,10 @@ import { compute, valuate, simulateSale, TAX } from './engine.js';
 import * as M from './market.js';
 import { KNOWN } from './known.js';
 import { buildHistory, periodReturn, xirr, twr } from './history.js';
-import { lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
+import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -618,8 +618,9 @@ function viewPortfolio() {
   const ds = divSummary();
   const rows = v.rows.map((r) => {
     const f = r.ticker && M.getFunda(r.ticker);
-    return `<a class="tr" href="#/t/${encodeURIComponent(r.isin)}">
+    return `<a class="tr pos" href="#/t/${encodeURIComponent(r.isin)}">
     <span style="min-width:0"><span class="t">${esc(r.ticker || r.isin)}</span><span class="nm">${fmt(r.qty, 0)} azioni<span class="wide"> · ${esc(r.short || r.name)}</span></span></span>
+    ${posSpark(r)}
     <span class="r"><span class="a">${r.price != null ? cur(r.price, r.ccy) : '—'}</span><span class="b ${clsP(r.dayPct)}" style="font-weight:600">${r.dayPct != null ? arrowP(r.dayPct) + pct(Math.abs(r.dayPct), 2, false) : 'nessun prezzo'}</span></span>
     <span class="r"><span class="a">${eur(r.mv ?? r.costEur, 0)}</span><span class="b">${pct(r.weight, 1, false)}</span></span>
     <span class="r"><span class="a ${cls(r.pl)}" style="font-weight:600">${eur(r.pl, 0, { signed: true })}</span><span class="b ${clsP(r.plPct)}">${pct(r.plPct, 1)}</span></span>
@@ -642,22 +643,22 @@ function viewPortfolio() {
       <div><div class="lbl">Realizzato ${y}</div><div class="v ${cls(fy.result)}">${eur(fy.result, 2, { signed: true })}</div><div class="s">LIFO</div></div>
       ${(() => { const dep = res.deposits.reduce((a, d) => a + d.amount, 0); const tot = v.value + app.cash - dep; return `<div><div class="lbl">P/L totale</div><div class="v ${cls(tot)}">${eur(tot, 2, { signed: true })}</div><div class="s">su ${app.hide ? '•••' : fmt(dep, 0)} versati</div></div>`; })()}
     </div></header>
-  <div class="pad wrap">${trendBlock()}<div class="cols"><section>
+  <div class="pad wrap">${trendBlock()}<div class="cols one"><section>
     <div class="sechead"><h2 class="sec">Posizioni</h2><span class="n muted" style="font-size:13.5px">${v.rows.length} titoli</span></div>
     <div class="tbl">
-      <div class="tr head"><span>Titolo</span><span class="r">Prezzo · oggi</span><span class="r">Valore · peso</span><span class="r">P/L lordo</span>
+      <div class="tr pos head"><span>Titolo</span><span>12 mesi</span><span class="r">Prezzo</span><span class="r">Valore</span><span class="r">P/L lordo</span>
       <span class="r wide">PMC</span><span class="r wide">Costo</span><span class="r wide">P/L in valuta</span><span class="r wide">Dividendo</span></div>
       ${rows || '<div class="tr"><span class="muted">Nessuna posizione aperta.</span></div>'}
-      <div class="tr foot"><span>Totale</span><span class="r ${clsP(v.dayPct)}">${pct(v.dayPct)}</span><span class="r">${eur(v.value, 0)}</span><span class="r ${cls(v.pl)}">${eur(v.pl, 0, { signed: true })}</span>
+      <div class="tr pos foot"><span>Totale</span><span></span><span class="r ${clsP(v.dayPct)}">${pct(v.dayPct)}</span><span class="r">${eur(v.value, 0)}</span><span class="r ${cls(v.pl)}">${eur(v.pl, 0, { signed: true })}</span>
       <span class="wide"></span><span class="r wide">${eur(v.cost, 0)}</span><span class="wide"></span><span class="r wide">${ds.expEur ? eur(ds.expEur, 0) : ''}</span></div>
     </div>
-    <p class="note" style="">P/L lordo in euro: costo LIFO al cambio BCE del giorno d'acquisto, con commissioni e cambio automatico. ${v.rows.some((r) => r.price == null) ? 'Per alcuni titoli manca il prezzo: imposta la chiave Finnhub in Altro → Impostazioni.' : ''}</p>
+    <p class="note" style="">Nel tracciato dei 12 mesi il tratteggio è il tuo prezzo medio. P/L lordo in euro: costo LIFO al cambio BCE del giorno d'acquisto, con commissioni e cambio automatico. ${v.rows.some((r) => r.price == null) ? 'Per alcuni titoli manca il prezzo: imposta la chiave Finnhub in Altro → Impostazioni.' : ''}</p>
   </section>
   <section class="cards2" style="margin-top:34px">
     <a class="card" href="#/dividendi" style="color:var(--ink);display:block">
       <div class="ct">Dividendi ${y}</div>
       <div class="fig" style="font-size:27px;margin-top:6px">${ds.d ? eur(ds.d.grossEur) : '—'}</div>
-      <div class="n muted" style="font-size:13.5px;line-height:1.45">lordi${ds.d ? ' · ' + eur(ds.d.netEur, 0) + ' accreditati · ' + cur(ds.d.gross, 'USD', 0, { mask: true }) : ''}<br>${ds.expEur ? 'rendimento ' + pct(ds.expEur / v.value, 2, false) : ''}${ds.up ? ' · prossimo ' + esc(ds.up.ticker) + ' ' + dIt(ds.up.pay) : ''}</div>
+      <div class="n muted" style="font-size:13.5px;line-height:1.45">${[ds.d ? 'lordi, ' + cur(ds.d.gross, 'USD', 0, { mask: true }) : 'lordi', ds.d ? eur(ds.d.netEur, 0) + ' accreditati' : '', ds.expEur ? 'rendimento ' + pct(ds.expEur / v.value, 2, false) : '', ds.up ? 'prossimo: ' + esc(ds.up.ticker) + ', ' + dIt(ds.up.pay) : ''].filter(Boolean).join('<br>')}</div>
     </a>
     <a class="card" href="#/altro/fisco" style="color:var(--ink);display:block">
       <div class="ct">Minus da usare</div>
@@ -665,6 +666,14 @@ function viewPortfolio() {
       <div class="n muted" style="font-size:13.5px;line-height:1.45">${res.minus.map((p) => `${app.hide ? '•••' : fmt(p.left, 0) + ' €'} scade ${p.expires}`).join('<br>') || 'nessuna'}</div>
     </a>
   </section></div>${analysisBlock()}</div>`;
+}
+
+// Tracciato degli ultimi 12 mesi con il prezzo medio di carico tratteggiato.
+function posSpark(r) {
+  const w = r.ticker && M.getSeries(r.ticker), from = M.addDays(M.today(), -365);
+  const v = w ? w.filter(([d]) => d >= from).map((p) => p[1]) : [];
+  if (r.price != null && v.length) v.push(r.price);
+  return `<span class="spk">${v.length > 3 ? sparkline(v, { ref: r.avgLocal }) : ''}</span>`;
 }
 
 function emptyState() {
@@ -1424,6 +1433,7 @@ const INFO = {
   budget: () => `<h2>Come si divide il budget</h2>
     <p><strong>Peso del fondo</strong>: quanto il fondo ha investito in ogni titolo «nel budget» (azioni del fondo × prezzo d'ingresso), in percentuale sul totale. È il riferimento e resta sempre visibile.</p>
     <p><strong>Peso tuo</strong>: con «Modifica pesi» fissi la percentuale dei titoli che vuoi. Gli altri si dividono il resto in proporzione al fondo, così il totale è sempre 100%.</p>
+    <p>A destra di ogni titolo leggi la differenza: <strong>−</strong> quanto manca per arrivare al previsto, <strong>+</strong> quanto sei oltre.</p>
     <p>La fascia chiara è il <strong>previsto</strong>, cioè la tua quota per quel titolo. La barra blu è l'<strong>investito</strong>: quanto hai speso finora, commissioni comprese. La parte rossa è quanto hai investito oltre il previsto. Il segno arancione, quando c'è, è il livello che avresti con il peso del fondo.</p>`,
   sconto: () => `<h2>Distanza dall'ingresso</h2>
     <p>Quanto il prezzo di oggi è lontano dal prezzo d'ingresso stimato del fondo. In verde (−) oggi costa meno di quanto l'ha pagato il fondo; in rosso (+) costa di più.</p>
@@ -1852,7 +1862,7 @@ function wireCharts2(sub) {
 // ---------- Composizione e risultati ----------
 function analysisBlock() {
   const v = app.val; if (!v.rows.length) return '';
-  const weights = barsH(v.rows.map((r) => ({ label: r.ticker || r.name, sub: r.short || r.name, value: r.weight, text: pct(r.weight, 1, false), href: '#/t/' + encodeURIComponent(r.isin) })), { label: 'Peso dei titoli' });
+  const weights = treemap(v.rows.map((r) => ({ label: r.ticker || r.name, value: r.mv ?? r.costEur, g: r.plPct, text: pct(r.weight, 1, false), sub: r.plPct != null ? pct(r.plPct, 1) : '', title: `${r.short || r.name}: ${pct(r.weight, 1, false)} del portafoglio, ${pct(r.plPct, 1)}`, href: '#/t/' + encodeURIComponent(r.isin) })), { width: cw(window.innerWidth >= 900 ? 0.5 : 1), height: window.innerWidth >= 900 ? 340 : 270, label: 'Peso e guadagno dei titoli' });
   const sect = {};
   for (const r of v.rows) { const m = r.ticker && M.getMetrics(r.ticker); const k = (m && m.industry) || 'Settore non disponibile'; sect[k] = (sect[k] || 0) + (r.mv ?? r.costEur); }
   const sectors = Object.entries(sect).sort((a, b) => b[1] - a[1]).map(([k, val]) => ({ label: k, value: val / v.value, text: pct(val / v.value, 1, false) }));
@@ -1861,7 +1871,7 @@ function analysisBlock() {
   const yrs = years.map((y) => { const f = app.res.fiscal[y], d = app.res.div[y]; return { label: y, sub: d ? 'dividendi netti ' + eur(d.netEur - d.tax[app.state.cfg.taxMode || 'netto'], 0) : '', value: f.result, text: eur(f.result, 0, { signed: true }) }; });
   return `<section style="margin-top:16px"><div class="sechead"><h2 class="sec">Composizione e risultati</h2><a class="more" href="#/grafici">Crea un grafico ›</a></div>
   <div class="grid2">
-    <div class="card"><div class="ct">Quanto pesa ogni titolo</div>${weights}</div>
+    <div class="card"><div class="ct">Mappa del portafoglio<small>Più grande il riquadro, più pesa il titolo. Il colore è il guadagno o la perdita</small></div>${weights}</div>
     <div class="card"><div class="ct">Quanto pesa ogni settore</div>${barsH(sectors, { label: 'Peso per settore' })}${sectors.length === 1 && sectors[0].label === 'Settore non disponibile' ? '<p class="note">I settori arrivano da Finnhub al prossimo aggiornamento.</p>' : ''}</div>
     <div class="card"><div class="ct">Chi guadagna e chi perde<small>Guadagno o perdita latente per titolo</small></div>${barsH(pl, { diverging: true, label: 'Guadagno o perdita per titolo' })}</div>
     <div class="card"><div class="ct">Plus e minus realizzate<small>Anno per anno</small></div>${barsH(yrs, { diverging: true, label: 'Risultato per anno' })}<p class="note">Risultato fiscale dell'anno (quello dichiarato, se l'hai inserito in Fisco e minus).</p></div>
@@ -1989,15 +1999,15 @@ function viewOpps(f, order) {
   const br = budgetRows(); const tot = app.state.cfg.budget || 0; const inv = br.reduce((a, x) => a + x.c.invested, 0);
   let rows = list.filter(({ o, c }) => f === 'sconto' ? c.disc > 0 : f === 'budget' ? o.budget : f === 'miei' ? !!c.pos : true);
   rows.sort((a, b) => order === 'nome' ? a.o.ticker.localeCompare(b.o.ticker) : order === 'fondo' ? (b.c.fundBets || 0) - (a.c.fundBets || 0) : (b.c.disc ?? -9) - (a.c.disc ?? -9));
-  const maxD = Math.min(1, Math.max(0.05, ...rows.map((x) => Math.abs(x.c.disc || 0)))); // oltre il 100% la barra resta piena
+  const maxD = Math.min(0.5, Math.max(0.05, ...rows.map((x) => Math.abs(x.c.disc || 0)))); // oltre il 50% la barra resta piena
   const items = rows.map(({ o, c }) => {
     const w = c.disc == null ? 0 : Math.min(50, Math.max(0.5, Math.abs(c.disc) / maxD * 50));
     return `<div class="oppw"><a class="opp" href="#/opportunita/${encodeURIComponent(o.ticker)}">
-      <div class="l1"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="tk">${esc(o.ticker)}</span>${o.budget ? '<span class="dot-b" title="Nel budget"></span>' : ''}<span class="nm">${esc(c.name)}</span></span>
-      <span class="px">${c.price != null ? cur(c.price, 'USD') : '—'} <span class="${clsP(c.dayPct)}" style="font-size:13.5px;font-weight:600">${c.dayPct != null ? arrowP(c.dayPct) + pct(Math.abs(c.dayPct), 1, false) : ''}</span></span></div>
-      <div class="l2"><span class="hb div" aria-hidden="true"><i class="${c.disc < 0 ? 'neg' : 'pos'}" style="${c.disc < 0 ? `right:50%;width:${w}%` : `left:50%;width:${w}%`}"></i><em></em></span>
+      <div class="l1"><span class="who"><span class="tk">${esc(o.ticker)}</span>${o.budget ? '<span class="dot-b" title="Nel budget"></span>' : ''}<span class="nm">${esc(c.name)}</span></span>
+      <span class="hb div" aria-hidden="true"><i class="${c.disc < 0 ? 'neg' : 'pos'}" style="${c.disc < 0 ? `right:50%;width:${w}%` : `left:50%;width:${w}%`}"></i><em></em></span>
       <span class="pct ${c.disc > 0 ? 'up' : c.disc < 0 ? 'down' : ''}">${c.disc == null ? '—' : (c.disc > 0 ? '−' : '+') + fmt(Math.abs(c.disc) * 100, 1) + '%'}</span></div>
-      <div class="l3">${o.entry ? `ingresso ${cur(o.entry, 'USD')} · ${esc([o.quarter, o.year].filter(Boolean).join(' '))}` : esc(o.fund || '')}${c.invested ? ` · <span class="mine">investiti ${eur(c.invested, 0)}</span>` : ''}</div>
+      <div class="l3"><span><strong>${c.price != null ? cur(c.price, 'USD') : '—'}</strong> <span class="${clsP(c.dayPct)}">${c.dayPct != null ? arrowP(c.dayPct) + pct(Math.abs(c.dayPct), 1, false) : ''}</span></span><span>${o.entry ? `ingresso ${cur(o.entry, 'USD')}${o.year ? `, ${esc([o.quarter, o.year].filter(Boolean).join(' '))}` : ''}` : esc(o.fund || '')}</span></div>
+      ${c.invested ? `<div class="l3"><span class="mine">Hai investito ${eur(c.invested, 0)}</span></div>` : ''}
     </a>${app.oppEdit ? `<button type="button" class="opp-x" data-del="${esc(o.ticker)}" aria-label="Togli ${esc(o.ticker)} dalla lista" title="Togli dalla lista">${ICON.trash}</button>` : ''}</div>`;
   }).join('');
   const fs = [['tutte', 'Tutte'], ['sconto', 'Sotto l\'ingresso'], ['budget', 'Nel budget'], ['miei', 'In portafoglio']];
@@ -2012,7 +2022,7 @@ function viewOpps(f, order) {
   <section class="side-col"><div class="card" style="margin-bottom:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div class="ct" style="display:flex;align-items:center;gap:2px">Budget <button type="button" class="iconbtn sm" data-info="budget" aria-label="Come si divide il budget">${ICON.info}</button></div>
     <label class="n" style="font-size:13.5px;color:var(--muted);display:flex;align-items:center;gap:6px">Totale € <input id="budget" inputmode="decimal" value="${tot ? fmt(tot, 0) : ''}" aria-label="Budget totale in euro" style="width:96px;height:34px;text-align:right;border:1px solid var(--edge);border-radius:4px;padding:0 8px;font-family:var(--sans)"></label></div>
-    ${br.length ? pairedBars(br.map((x) => ({ label: x.o.ticker, a: x.planned, b: x.c.invested, aText: eur(x.planned, 0), bText: eur(x.c.invested, 0), ref: x.fundPlanned, refText: `fondo ${pTxt(x.fund)}%`, pctText: pTxt(x.share) + '%', note: x.delta > 0.5 ? 'mancano ' + eur(x.delta, 0) : x.delta < -0.5 ? 'oltre di ' + eur(-x.delta, 0) : 'in linea', href: '#/opportunita/' + encodeURIComponent(x.o.ticker) })), { aName: 'Previsto', bName: 'Investito', refName: budgetPins() ? 'Peso del fondo' : '' }) + `<a class="btn light block" href="#/opportunita/pesi" style="margin-top:14px">${ICON.edit}Modifica pesi</a>` : '<p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p>'}
+    ${br.length ? pairedBars(br.map((x) => ({ label: x.o.ticker, a: x.planned, b: x.c.invested, aText: eur(x.planned, 0), bText: eur(x.c.invested, 0), ref: x.fundPlanned, refText: `fondo ${pTxt(x.fund)}%`, pctText: pTxt(x.share) + '%', note: Math.abs(x.delta) > 0.5 ? eur(-x.delta, 0, { signed: true }) : '0 €', href: '#/opportunita/' + encodeURIComponent(x.o.ticker) })), { aName: 'Previsto', bName: 'Investito', refName: budgetPins() ? 'Peso del fondo' : '' }) + `<a class="btn light block" href="#/opportunita/pesi" style="margin-top:14px">${ICON.edit}Modifica pesi</a>` : '<p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p>'}
   </div></section>
   <section>
     ${(() => { const open = app.filtOpen === '#/opportunita'; const n = (f !== 'tutte' ? 1 : 0) + (order !== 'sconto' ? 1 : 0);

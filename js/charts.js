@@ -269,3 +269,35 @@ export function donut(rows, { label = '', fmt = (v) => v, center = '' } = {}) {
   return `<div class="donut"><svg viewBox="0 0 180 180" role="img" aria-label="${esc(label)}" style="width:180px;height:180px">${arcs}<text x="90" y="95" text-anchor="middle" class="dc">${esc(center)}</text></svg>
     <div class="dl">${rows.map((x) => `<div><i style="background:${x.color}"></i><span>${esc(x.label)}</span><strong>${esc(fmt(x.value))}</strong><small>${(Math.max(0, x.value) / tot * 100).toFixed(1).replace('.', ',')}%</small></div>`).join('')}</div></div>`;
 }
+
+/** Tracciato minuscolo per le tabelle; ref: valore di riferimento tratteggiato. */
+export function sparkline(v, { ref = null, w = 54, h = 30 } = {}) {
+  const mn = Math.min(...v, ref ?? Infinity), mx = Math.max(...v, ref ?? -Infinity), k = mx - mn || 1;
+  const X = (i) => 1 + i / (v.length - 1) * (w - 5), Y = (x) => 3 + (1 - (x - mn) / k) * (h - 6), n = v.length - 1;
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true">${ref != null ? `<line x1="0" x2="${w}" y1="${Y(ref).toFixed(1)}" y2="${Y(ref).toFixed(1)}" stroke="#8c8c8c" stroke-dasharray="2 2"/>` : ''}<path d="${v.map((x, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(x).toFixed(1)).join('')}" fill="none" stroke="${C.main}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="${X(n).toFixed(1)}" cy="${Y(v[n]).toFixed(1)}" r="2.2" fill="${C.main}"/></svg>`;
+}
+
+// Colori della mappa: quattro intensità per parte, con il testo sempre leggibile.
+const HEAT = { p: ['#dcebe3', '#b0d6c3', '#6bb193', '#1a7f5a'], n: ['#f6e0dd', '#edb9b3', '#de857c', '#b92d22'] };
+const heat = (g) => { if (g == null) return ['#ececea', '#121212']; const a = Math.abs(g), i = a < 0.05 ? 0 : a < 0.15 ? 1 : a < 0.3 ? 2 : 3; return [HEAT[g < 0 ? 'n' : 'p'][i], i === 3 ? '#fff' : '#121212']; };
+/** Mappa a riquadri: area = value, colore = g (guadagno, 0.1 = 10%). rows: [{ label, value, g, text, sub, title, href }] */
+export function treemap(rows, { width = 340, height = 260, label = '' } = {}) {
+  const items = rows.filter((r) => r.value > 0).sort((a, b) => b.value - a.value); if (!items.length) return '<p class="note">Nessun dato.</p>';
+  const tot = items.reduce((a, r) => a + r.value, 0), K = width * height / tot, out = [];
+  let x = 0, y = 0, W = width, H = height, i = 0;
+  const worst = (row, side) => { const s = row.reduce((a, r) => a + r.value * K, 0); return Math.max(...row.map((r) => { const l = r.value * K / (s / side), t = s / side; return Math.max(l / t, t / l); })); };
+  while (i < items.length) {
+    const side = Math.min(W, H), row = [items[i++]];
+    while (i < items.length && worst([...row, items[i]], side) <= worst(row, side)) row.push(items[i++]);
+    const s = row.reduce((a, r) => a + r.value * K, 0), t = s / side; let o = 0;
+    for (const r of row) { const l = r.value * K / t; out.push(W >= H ? { r, x, y: y + o, w: t, h: l } : { r, x: x + o, y, w: l, h: t }); o += l; }
+    if (W >= H) { x += t; W -= t; } else { y += t; H -= t; }
+  }
+  const cells = out.map(({ r, x, y, w, h }) => {
+    const [bg, fg] = heat(r.g), p = w > 90 ? 10 : w > 50 ? 7 : 4, fs = Math.min(26, Math.max(13, Math.sqrt(w * h) / 6.5), (w - 2 * p) / (String(r.label).length * 0.7)), one = fs >= 10 && h >= 20, two = w >= 56 && h >= fs + 26, three = h >= fs + 44;
+    return `<a href="${r.href || '#'}" aria-label="${esc(r.title || r.label)}"><title>${esc(r.title || r.label)}</title><rect x="${(x + 1).toFixed(1)}" y="${(y + 1).toFixed(1)}" width="${Math.max(0, w - 2).toFixed(1)}" height="${Math.max(0, h - 2).toFixed(1)}" fill="${bg}"/>
+      ${one ? `<text x="${(x + p).toFixed(1)}" y="${(y + fs + 5).toFixed(1)}" fill="${fg}" font-size="${fs.toFixed(1)}" font-weight="700">${esc(r.label)}</text>` : ''}${two ? `<text x="${(x + p).toFixed(1)}" y="${(y + fs + 23).toFixed(1)}" fill="${fg}" font-size="13.5">${esc(r.text)}</text>` : ''}${two && three ? `<text x="${(x + p).toFixed(1)}" y="${(y + fs + 41).toFixed(1)}" fill="${fg}" font-size="13.5" font-weight="600">${esc(r.sub)}</text>` : ''}</a>`;
+  }).join('');
+  const key = [...HEAT.n].reverse().concat(HEAT.p).map((c) => `<i style="background:${c}"></i>`).join('');
+  return `<div class="tmap"><svg viewBox="0 0 ${width} ${height}" role="group" aria-label="${esc(label)}">${cells}</svg><div class="tkey"><span>−30%</span>${key}<span>+30%</span></div></div>`;
+}
