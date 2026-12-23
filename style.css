@@ -387,3 +387,5 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 /* Quando questi riquadri restano fissi in alto, coprono anche lo spazio fino all'orologio. */
 .wtot::before, .cb-prev::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: calc(var(--gap-t) + min(var(--gap-t), 6px)); background: #fff; }
 .wtot, .cb-prev { margin-top: min(var(--gap-t), 24px); }
+/* Finestra stretta sul computer: senza costo e P/L in valuta (restano nella scheda del titolo), così le cifre non si toccano. */
+@media (min-width: 900px) and (max-width: 1179px) { .tr.pos { grid-template-columns: minmax(0, 1.7fr) 64px repeat(5, minmax(0, 1fr)); } .tr.pos > :nth-child(7), .tr.pos > :nth-child(8) { display: none; } }

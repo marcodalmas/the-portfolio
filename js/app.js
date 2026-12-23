@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.1.8';
+const VERSION = '2.1.9';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -624,10 +624,10 @@ function viewPortfolio() {
     <span class="r"><span class="a">${r.price != null ? cur(r.price, r.ccy) : '—'}</span><span class="b ${clsP(r.dayPct)}" style="font-weight:600">${r.dayPct != null ? arrowP(r.dayPct) + pct(Math.abs(r.dayPct), 2, false) : 'nessun prezzo'}</span></span>
     <span class="r"><span class="a">${eur(r.mv ?? r.costEur, 0)}</span><span class="b">${pct(r.weight, 1, false)}</span></span>
     <span class="r"><span class="a ${cls(r.pl)}" style="font-weight:600">${eur(r.pl, 0, { signed: true })}</span><span class="b ${clsP(r.plPct)}">${pct(r.plPct, 1)}</span></span>
-    <span class="r wide"><span class="a">${cur(r.avgLocal, r.ccy)}</span><span class="b">${eur(r.avgEur)} PMC</span></span>
-    <span class="r wide"><span class="a">${eur(r.costEur, 0)}</span><span class="b">costo LIFO</span></span>
+    <span class="r wide"><span class="a">${cur(r.avgLocal, r.ccy)}</span><span class="b">${eur(r.avgEur)}</span></span>
+    <span class="r wide"><span class="a">${eur(r.costEur, 0)}</span><span class="b">&nbsp;</span></span>
     <span class="r wide"><span class="a ${cls(r.plLocal)}">${cur(r.plLocal, r.ccy, 0, { signed: true, mask: true })}</span><span class="b ${clsP(r.plLocalPct)}">${pct(r.plLocalPct, 1)} in ${sym(r.ccy)}</span></span>
-    <span class="r wide"><span class="a">${expDivPerShare(r.ticker) ? cur(expDivPerShare(r.ticker) * r.qty, r.ccy, 0, { mask: true }) : '—'}</span><span class="b">${f && f.divYield ? pct(f.divYield, 2, false) + ' rend.' : 'div./anno'}</span></span>
+    <span class="r wide"><span class="a">${expDivPerShare(r.ticker) ? cur(expDivPerShare(r.ticker) * r.qty, r.ccy, 0, { mask: true }) : '—'}</span><span class="b">${f && f.divYield ? pct(f.divYield, 2, false) : expDivPerShare(r.ticker) && r.price ? pct(expDivPerShare(r.ticker) / r.price, 2, false) : '&nbsp;'}</span></span>
     </a>`;
   }).join('');
   const wd = new Date(M.today() + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long' });
@@ -647,7 +647,7 @@ function viewPortfolio() {
     <div class="sechead"><h2 class="sec">Posizioni</h2><span class="n muted" style="font-size:13.5px">${v.rows.length} titoli</span></div>
     <div class="tbl">
       <div class="tr pos head"><span>Titolo</span><span>12 mesi</span><span class="r">Prezzo</span><span class="r">Valore</span><span class="r">P/L lordo</span>
-      <span class="r wide">PMC</span><span class="r wide">Costo</span><span class="r wide">P/L in valuta</span><span class="r wide">Dividendo</span></div>
+      <span class="r wide">PMC</span><span class="r wide">Costo LIFO</span><span class="r wide">P/L in valuta</span><span class="r wide">Dividendo annuo</span></div>
       ${rows || '<div class="tr"><span class="muted">Nessuna posizione aperta.</span></div>'}
       <div class="tr pos foot"><span>Totale</span><span></span><span class="r ${clsP(v.dayPct)}">${pct(v.dayPct)}</span><span class="r">${eur(v.value, 0)}</span><span class="r ${cls(v.pl)}">${eur(v.pl, 0, { signed: true })}</span>
       <span class="wide"></span><span class="r wide">${eur(v.cost, 0)}</span><span class="wide"></span><span class="r wide">${ds.expEur ? eur(ds.expEur, 0) : ''}</span></div>
@@ -1891,7 +1891,7 @@ function analysisBlock() {
   const yrs = years.map((y) => { const f = app.res.fiscal[y], d = app.res.div[y]; return { label: y, sub: d ? 'dividendi netti ' + eur(d.netEur - d.tax[app.state.cfg.taxMode || 'netto'], 0) : '', value: f.result, text: eur(f.result, 0, { signed: true }) }; });
   return `<section style="margin-top:16px"><div class="sechead"><h2 class="sec">Composizione e risultati</h2><a class="more" href="#/grafici">Crea un grafico ›</a></div>
   <div class="grid2">
-    <div class="card"><div class="ct">Mappa del portafoglio<small>Più grande il riquadro, più pesa il titolo. Il colore è il guadagno o la perdita</small></div>${weights}</div>
+    <div class="card"><div class="ct">Mappa del portafoglio</div>${weights}</div>
     <div class="card"><div class="ct">Quanto pesa ogni settore</div>${barsH(sectors, { label: 'Peso per settore' })}${sectors.length === 1 && sectors[0].label === 'Settore non disponibile' ? '<p class="note">I settori arrivano da Finnhub al prossimo aggiornamento.</p>' : ''}</div>
     <div class="card"><div class="ct">Chi guadagna e chi perde<small>Guadagno o perdita latente per titolo</small></div>${barsH(pl, { diverging: true, label: 'Guadagno o perdita per titolo' })}</div>
     <div class="card"><div class="ct">Plus e minus realizzate<small>Anno per anno</small></div>${barsH(yrs, { diverging: true, label: 'Risultato per anno' })}<p class="note">Risultato fiscale dell'anno (quello dichiarato, se l'hai inserito in Fisco e minus).</p></div>
