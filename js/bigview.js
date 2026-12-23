@@ -207,9 +207,9 @@ export function bigInvestors(X) {
 
   // ---------- Elenco ----------
   const setup = () => {
-    if (!ready()) return `<section class="card stack"><div class="lbl">Prima di iniziare</div><p class="bi-p">Big Investors legge i depositi della SEC attraverso il tuo database Supabase. Attiva la sincronizzazione su questo dispositivo.</p><a class="btn block" href="#/altro/impostazioni">Apri le impostazioni</a></section>`;
+    if (!ready()) return `<section class="card stack"><div class="ct">Prima di iniziare</div><p class="bi-p">Big Investors legge i depositi della SEC attraverso il tuo database Supabase. Attiva la sincronizzazione su questo dispositivo.</p><a class="btn block" href="#/altro/impostazioni">Apri le impostazioni</a></section>`;
     if (!noFn) return '';
-    return `<section class="card stack"><div class="lbl">Da fare una volta sola</div><p class="bi-p">La SEC non si lascia leggere direttamente da una pagina web. Serve una piccola funzione nel tuo progetto Supabase:</p>
+    return `<section class="card stack"><div class="ct">Da fare una volta sola</div><p class="bi-p">La SEC non si lascia leggere direttamente da una pagina web. Serve una piccola funzione nel tuo progetto Supabase:</p>
       <ol class="bi-ol"><li>Tocca «Copia il codice».</li><li>Su Supabase apri <strong>Edge Functions → Deploy a new function → Via Editor</strong>.</li><li><strong>Prima</strong> di pubblicarla scrivi <strong>big-investors</strong> come nome, sostituisci il testo di esempio con il codice copiato e tocca <strong>Deploy</strong>.</li></ol>
       <button type="button" class="btn block" id="bi-copy">Copia il codice</button><button type="button" class="btn light block" id="bi-retry">Fatto, riprova</button>
       ${errMsg ? `<div class="err" role="alert">${esc(errMsg)}</div>` : ''}
@@ -239,14 +239,14 @@ export function bigInvestors(X) {
     return `<header class="hero"><div class="top"><span class="brand">Big Investors</span>${list.length ? `<button type="button" class="iconbtn" id="bi-ref" aria-label="Controlla i nuovi depositi">${ICON.refresh}</button>` : ''}</div>
       ${due && list.length ? `<div class="meta-line" style="margin-top:12px">Prossimo 13F: dati al ${qn(due.period)}, da depositare entro il ${dShort(due.due)}</div>` : ''}</header>
     <div class="pad wrap"><div class="cols"><section>${setup()}${errMsg && !noFn ? `<div class="err" role="alert" style="margin:0 4px 10px">${esc(errMsg)}</div>` : ''}${pendingCards()}
-      ${list.length ? `<div class="card" style="padding:0">${rows}</div>` : `<div class="card"><p class="bi-p" style="margin:0">Segui i portafogli dei grandi investitori dai loro depositi alla SEC: posizioni, movimenti di ogni trimestre e una stima del prezzo medio d'acquisto.</p></div>`}
+      ${list.length ? `<div class="card">${rows}</div>` : `<div class="card"><p class="bi-p" style="margin:0">Segui i portafogli dei grandi investitori dai loro depositi alla SEC: posizioni, movimenti di ogni trimestre e una stima del prezzo medio d'acquisto.</p></div>`}
       ${common(list)}</section>
-      <section class="stack" style="margin-top:12px">
-      <form class="card stack" id="bi-search"><div class="lbl">Aggiungi un investitore</div>
+      <section class="stack bi-side">
+      <form class="card stack" id="bi-search"><div class="ct">Aggiungi un investitore</div>
         ${miss.length ? `<div class="chips">${miss.map((p) => `<button type="button" class="chip" data-preset="${p.cik}">+ ${esc(p.name)}</button>`).join('')}</div>` : ''}
         <label class="field">Nome del gestore, come registrato alla SEC<input class="small" name="q" autocomplete="off" value="${esc(found ? found.q : '')}"></label><button class="btn light block">Cerca</button>
         <div id="bi-res">${found ? resHtml() : ''}</div></form>
-      ${ideas.length ? `<div class="card list" style="padding:0 14px"><div class="lbl" style="padding-top:12px">Altri value investor</div>${ideas.slice(0, app.biIdeas ? 99 : 5).map((p) => `<div class="row"><div class="w"><div class="t1">${esc(p.name)}</div><div class="t2">${esc(p.why)}</div></div><button type="button" class="btn light" data-preset="${p.cik}" aria-label="Aggiungi ${esc(p.name)}">Aggiungi</button></div>`).join('')}${ideas.length > 5 && !app.biIdeas ? '<button type="button" class="more" id="bi-ideas">Mostra tutti</button>' : ''}</div>` : ''}</section></div></div>`;
+      ${ideas.length ? `<div class="card list"><div class="ct" style="padding-top:12px">Altri value investor</div>${ideas.slice(0, app.biIdeas ? 99 : 5).map((p) => `<div class="row"><div class="w"><div class="t1">${esc(p.name)}</div><div class="t2">${esc(p.why)}</div></div><button type="button" class="btn light" data-preset="${p.cik}" aria-label="Aggiungi ${esc(p.name)}">Aggiungi</button></div>`).join('')}${ideas.length > 5 && !app.biIdeas ? '<button type="button" class="more" id="bi-ideas">Mostra tutti</button>' : ''}</div>` : ''}</section></div></div>`;
   }
   const resHtml = () => (found.items.length ? found.items.map((x, i) => `<div class="row bi-res"><div class="w"><div class="t1">${esc(x.name)}</div><div class="t2">${x.q13 ? `ultimo 13F al ${qn(x.q13)}` : ''}${x.q13 && x.np ? ' · ' : ''}${x.np ? `fondo, N-PORT al ${qn(x.np)}` : ''}</div></div>${x.q13 && !S().inv.has(x.cik) ? `<button type="button" class="btn light" data-add="${i}">Aggiungi</button>` : ''}</div>`).join('') : '<p class="note">Nessun gestore trovato con depositi 13F. Prova con il nome della società di gestione.</p>');
   function common(list) {
@@ -254,7 +254,7 @@ export function bigInvestors(X) {
     for (const inv of list) for (const t of data(inv.cik).titles.values()) if (t.tk && !t.opt && now(t) > 0) { if (!m.has(t.tk)) m.set(t.tk, []); m.get(t.tk).push({ inv, t }); }
     const rows = [...m].map(([tk, a]) => ({ tk, a, me: held(tk) })).filter((x) => x.a.length > 1 || x.me).sort((x, y) => (!!y.me - !!x.me) || y.a.length - x.a.length || Math.max(...y.a.map((z) => z.t.w)) - Math.max(...x.a.map((z) => z.t.w)));
     if (!rows.length) return '';
-    return `<div class="sechead" style="margin-top:20px"><h2 class="sec">In comune</h2><span class="n muted" style="font-size:12px">tra loro e con te</span></div><div class="card" style="padding:0">${rows.slice(0, 40).map(({ tk, a, me }) => `<a class="bi-inv" href="#/investitori/${a[0].inv.cik}/${encodeURIComponent(a[0].t.key)}"><span class="l1"><strong>${esc(tk)}</strong><span>${me ? '<span class="bi-tag me">in portafoglio</span>' : ''}</span></span>${a.map(({ inv, t }) => `<span class="l2">${esc(inv.name)}: ${wt(t.w)}${avgT(t) != null ? ` · medio stimato ${cur(avgT(t), 'USD')}` : ''}</span>`).join('')}</a>`).join('')}</div>`;
+    return `<div class="sechead" style="margin-top:20px"><h2 class="sec">In comune</h2><span class="n muted" style="font-size:13.5px">tra loro e con te</span></div><div class="card">${rows.slice(0, 40).map(({ tk, a, me }) => `<a class="bi-inv" href="#/investitori/${a[0].inv.cik}/${encodeURIComponent(a[0].t.key)}"><span class="l1"><strong>${esc(tk)}</strong><span>${me ? '<span class="bi-tag me">in portafoglio</span>' : ''}</span></span>${a.map(({ inv, t }) => `<span class="l2">${esc(inv.name)}: ${wt(t.w)}${avgT(t) != null ? ` · medio stimato ${cur(avgT(t), 'USD')}` : ''}</span>`).join('')}</a>`).join('')}</div>`;
   }
 
   // ---------- Pagina dell'investitore ----------
@@ -265,7 +265,7 @@ export function bigInvestors(X) {
     const link = (k, l) => `<a class="chip ${v === k ? 'on' : ''}" href="#/investitori/${cik}?v=${k}">${l}</a>`;
     const head = `<header class="hero"><a class="back" href="#/investitori">${ICON.back}Big Investors</a><h1>${esc(inv.name)}</h1>
       ${n ? `<div class="big" style="font-size:34px;margin-top:8px">${big(c.tot)}</div><div class="meta-line">ai prezzi di oggi · ${big(B.total[last])} al ${qn(last)}</div>` : ''}
-      <div class="chips" style="margin-top:12px">${link('posizioni', 'Posizioni')}${link('movimenti', 'Movimenti')}${link('novita', 'Documenti')}${link('opzioni', 'Opzioni')}</div></header>`;
+      <div class="chips seg" style="margin-top:16px">${link('posizioni', 'Posizioni')}${link('movimenti', 'Movimenti')}${link('novita', 'Documenti')}${link('opzioni', 'Opzioni')}</div></header>`;
     const wait = `<span data-prog="${cik}">${progHtml(cik)}</span>`;
     let body;
     if (v === 'opzioni') body = viewOpts(inv, B);
@@ -276,7 +276,7 @@ export function bigInvestors(X) {
   function viewPos(inv, B, c) {
     const rows = c.list.map((t) => {
       const l = t.q[t.q.length - 1], p = px(t), a = avgT(t), m = t.tk && M.getMetrics(t.tk), g = p && a ? p / a - 1 : null, w = t.opt || !c.tot ? null : c.v(t) / c.tot;
-      return `<a class="tr" href="#/investitori/${inv.cik}/${encodeURIComponent(t.key)}"><span style="min-width:0"><span class="t">${esc(label(t))}${held(t.tk) ? '<span class="dot-b" title="Nel tuo portafoglio"></span>' : ''}</span><span class="nm">${sh(now(t))} az. · ${esc(nm(t))}</span></span>
+      return `<a class="tr" href="#/investitori/${inv.cik}/${encodeURIComponent(t.key)}"><span style="min-width:0"><span class="t">${esc(label(t))}${held(t.tk) ? '<span class="dot-b" title="Nel tuo portafoglio"></span>' : ''}</span><span class="nm">${sh(now(t))}<span class="wide"> azioni · ${esc(nm(t))}</span></span></span>
       <span class="r"><span class="a">${w == null ? '—' : wt(w)}</span><span class="b">${t.opt ? '' : wt(t.w) + ' al trim.'}</span></span>
       <span class="r"><span class="a">${p != null ? cur(p, 'USD') : t.px ? cur(t.px, 'USD') : '—'}</span><span class="b">${a != null ? 'medio ' + fmt(a) + (covOf(t) < 0.98 ? '*' : '') : 'medio n.d.'}</span></span>
       <span class="r"><span class="a ${clsP(g)}" style="font-weight:600">${g == null ? '—' : sp(g)}</span><span class="b ${t.live && t.live.pct ? clsP(t.live.pct) : clsP(l.pct ?? (l.d > 0 ? 1 : 0))}">az. ${t.live && t.live.pct ? sp(t.live.pct) : !l.prev && l.sh && !l.first ? 'nuovo' : sp(l.pct)}</span></span>
@@ -284,8 +284,8 @@ export function bigInvestors(X) {
       <span class="r wide"><span class="a">${m && m.divYield ? pct(m.divYield, 2, false) : '—'}</span><span class="b">rend. dividendo</span></span><span class="r wide"><span class="a">${m && m.divYield && p ? cur(m.divYield * p, 'USD') : '—'}</span><span class="b">dividendo/az.</span></span></a>`;
     }).join('');
     const star = c.list.some((t) => avgT(t) != null && covOf(t) < 0.98), none = c.list.some((t) => avgT(t) == null && !t.opt);
-    return `<div class="tbl"><div class="tr head lbl" style="font-size:9.5px"><span>Titolo</span><span class="r">Peso</span><span class="r">Prezzo</span><span class="r">Su medio · azioni</span><span class="r wide">Oggi</span><span class="r wide">13F</span><span class="r wide">Dividendo</span><span class="r wide">Per azione</span></div>${rows}</div>
-      <p class="note" style="padding:0 6px">Il prezzo medio è una stima: il 13F non dice quanto è stato pagato.${star ? ' L’asterisco indica che vale solo per una parte delle azioni.' : ''}${none ? ' «n.d.»: più di metà delle azioni è stata comprata prima dei dati disponibili.' : ''} <button type="button" class="more" id="bi-how">Come si calcola</button></p>
+    return `<div class="tbl"><div class="tr head"><span>Titolo</span><span class="r">Peso</span><span class="r">Prezzo</span><span class="r">Su medio · azioni</span><span class="r wide">Oggi</span><span class="r wide">13F</span><span class="r wide">Dividendo</span><span class="r wide">Per azione</span></div>${rows}</div>
+      <p class="note" style="">Il prezzo medio è una stima: il 13F non dice quanto è stato pagato.${star ? ' L’asterisco indica che vale solo per una parte delle azioni.' : ''}${none ? ' «n.d.»: più di metà delle azioni è stata comprata prima dei dati disponibili.' : ''} <button type="button" class="more" id="bi-how">Come si calcola</button></p>
       ${oppCard(inv, B)}${outside(inv, B)}`;
   }
   // Titoli che il 13F non mostra: quote dichiarate a mano e, per i fondi, il portafoglio completo N-PORT.
@@ -294,9 +294,9 @@ export function bigInvestors(X) {
     if (np[0]) {
       const S13 = of('q13', inv.cik).find((s) => s.period === B.periods[B.periods.length - 1]), cs = new Set((S13 ? S13.rows : []).map((r) => r.c)), id = (r) => r.i || r.c + r.n, prev = np[1] ? new Map(np[1].rows.map((r) => [id(r), r])) : null;
       const cur0 = np[0].rows.filter((r) => !cs.has(r.c) && r.s > 0).sort((a, b) => b.v - a.v);
-      if (cur0.length) h += `<div class="sechead" style="margin-top:20px"><h2 class="sec">Fuori dal 13F</h2><span class="n muted" style="font-size:12px">N-PORT al ${qn(np[0].period)}</span></div><div class="card list" style="padding:0 14px">${cur0.map((r) => { const o = prev && prev.get(id(r)); return `<div class="row"><div class="w"><div class="t1">${esc(r.n)}</div><div class="t2">${sh(r.s)} az. · ${esc(r.co)}${prev ? ' · ' + (o ? 'azioni ' + sp(r.s / o.s - 1) : 'nuovo') : ''}</div></div><div class="amt">${pct(r.w, 1, false)}<small>${big(r.v)}</small></div></div>`; }).join('')}</div><p class="note" style="padding:0 6px">Peso sul patrimonio di ${esc(inv.fund ? inv.fund.name : 'questo fondo')}, che è solo una parte di quanto gestisce la società.</p>`;
+      if (cur0.length) h += `<div class="sechead" style="margin-top:20px"><h2 class="sec">Fuori dal 13F</h2><span class="n muted" style="font-size:13.5px">N-PORT al ${qn(np[0].period)}</span></div><div class="card list">${cur0.map((r) => { const o = prev && prev.get(id(r)); return `<div class="row"><div class="w"><div class="t1">${esc(r.n)}</div><div class="t2">${sh(r.s)} az. · ${esc(r.co)}${prev ? ' · ' + (o ? 'azioni ' + sp(r.s / o.s - 1) : 'nuovo') : ''}</div></div><div class="amt">${pct(r.w, 1, false)}<small>${big(r.v)}</small></div></div>`; }).join('')}</div><p class="note" style="">Peso sul patrimonio di ${esc(inv.fund ? inv.fund.name : 'questo fondo')}, che è solo una parte di quanto gestisce la società.</p>`;
     }
-    if (ex.length) h += `<div class="sechead" style="margin-top:20px"><h2 class="sec">Quote fuori dagli USA</h2></div><div class="card list" style="padding:0 14px">${ex.map((x) => `<div class="row"><div class="w"><div class="t1">${esc(x.n)}${x.t ? ` <span class="muted">${esc(x.t)}</span>` : ''}</div><div class="t2">aggiornata al ${dShort(x.d)}</div></div><div class="amt">${fmt(x.pct, 1)}%<small>della società</small></div></div>`).join('')}</div><p class="note" style="padding:0 6px">Queste quote non passano dalla SEC e non si aggiornano da sole: si modificano in Opzioni.</p>`;
+    if (ex.length) h += `<div class="sechead" style="margin-top:20px"><h2 class="sec">Quote fuori dagli USA</h2></div><div class="card list">${ex.map((x) => `<div class="row"><div class="w"><div class="t1">${esc(x.n)}${x.t ? ` <span class="muted">${esc(x.t)}</span>` : ''}</div><div class="t2">aggiornata al ${dShort(x.d)}</div></div><div class="amt">${fmt(x.pct, 1)}%<small>della società</small></div></div>`).join('')}</div><p class="note" style="">Queste quote non passano dalla SEC e non si aggiornano da sole: si modificano in Opzioni.</p>`;
     return h;
   }
   function oppDiff(inv, B) {
@@ -305,7 +305,7 @@ export function bigInvestors(X) {
   }
   function oppCard(inv, B) {
     const l = oppDiff(inv, B); if (!l.length) return '';
-    return `<section class="card stack" style="margin-top:14px"><div class="lbl">Le tue Opportunità</div><p class="bi-p">Per ${l.length} ${l.length === 1 ? 'titolo' : 'titoli'} le azioni del fondo sono cambiate:</p>${l.map(({ o, t }) => `<div class="kv"><span>${esc(o.ticker)}</span><span>${o.fundShares ? sh(o.fundShares) : '—'} → <strong>${sh(now(t))}</strong></span></div>`).join('')}
+    return `<section class="card stack" style="margin-top:14px"><div class="ct">Le tue Opportunità</div><p class="bi-p">Per ${l.length} ${l.length === 1 ? 'titolo' : 'titoli'} le azioni del fondo sono cambiate:</p>${l.map(({ o, t }) => `<div class="kv"><span>${esc(o.ticker)}</span><span>${o.fundShares ? sh(o.fundShares) : '—'} → <strong>${sh(now(t))}</strong></span></div>`).join('')}
       <button type="button" class="btn light block" id="bi-opp">Aggiorna le Opportunità</button><p class="note">Cambia anche il peso del fondo nel budget. I prezzi d'ingresso restano i tuoi.</p></section>`;
   }
   function moveRow(inv, { t, c, kind }) {
@@ -318,10 +318,10 @@ export function bigInvestors(X) {
   function viewMoves(inv, B, q) {
     const i = Math.max(1, B.periods.indexOf(q) >= 0 ? B.periods.indexOf(q) : B.periods.length - 1), m = moves(B, i);
     const live = i === B.periods.length - 1 ? [...B.titles.values()].filter((t) => t.live && t.live.sh !== t.live.from) : [];
-    return `${live.length ? `<div class="sechead"><h2 class="sec">Dopo il ${qn(B.periods[i])}</h2><span class="n muted" style="font-size:12px">dai Form 4</span></div><div class="card" style="padding:0;margin-bottom:18px">${live.map((t) => `<a class="bi-inv" href="#/investitori/${inv.cik}/${encodeURIComponent(t.key)}"><span class="l1"><strong>${esc(label(t))}</strong><span class="${clsP(t.live.pct)}">${sp(t.live.pct)}</span></span><span class="l2">${sh(t.live.from)} → ${sh(t.live.sh)} al ${dShort(t.live.d)}${t.live.bp ? ` · acquisti a ${cur(t.live.bp, 'USD')} (reale)` : ''}</span></a>`).join('')}</div>` : ''}
+    return `${live.length ? `<div class="sechead"><h2 class="sec">Dopo il ${qn(B.periods[i])}</h2><span class="n muted" style="font-size:13.5px">dai Form 4</span></div><div class="card" style="padding:0;margin-bottom:18px">${live.map((t) => `<a class="bi-inv" href="#/investitori/${inv.cik}/${encodeURIComponent(t.key)}"><span class="l1"><strong>${esc(label(t))}</strong><span class="${clsP(t.live.pct)}">${sp(t.live.pct)}</span></span><span class="l2">${sh(t.live.from)} → ${sh(t.live.sh)} al ${dShort(t.live.d)}${t.live.bp ? ` · acquisti a ${cur(t.live.bp, 'USD')} (reale)` : ''}</span></a>`).join('')}</div>` : ''}
       <label class="field bi-sel">Trimestre<select id="bi-q" class="small">${B.periods.map((p, k) => (k ? `<option value="${p}" ${k === i ? 'selected' : ''}>${qs(p)}, al ${qn(p)}</option>` : '')).reverse().join('')}</select></label>
-      <div class="card" style="padding:0">${m.map((x) => moveRow(inv, x)).join('') || '<p class="note" style="padding:12px 14px">Nessun movimento in questo trimestre.</p>'}</div>
-      <p class="note" style="padding:0 6px">Dal più importante per il portafoglio. I prezzi sono stime, tranne quelli dei Form 4.</p>`;
+      <div class="card">${m.map((x) => moveRow(inv, x)).join('') || '<p class="note" style="padding:12px 14px">Nessun movimento in questo trimestre.</p>'}</div>
+      <p class="note" style="">Dal più importante per il portafoglio. I prezzi sono stime, tranne quelli dei Form 4.</p>`;
   }
   const FORM = (f) => (/^4/.test(f) ? 'Operazioni con prezzi' : /^3/.test(f) ? 'Primo ingresso oltre il 10%' : /^5/.test(f) ? 'Riepilogo annuale delle operazioni' : /13D/.test(f) ? 'Quota oltre il 5%, con intenzioni attive' : /13G/.test(f) ? 'Quota oltre il 5%' : /10-K/.test(f) ? 'Bilancio annuale' : /10-Q/.test(f) ? 'Bilancio trimestrale' : /N-CSR/.test(f) ? 'Relazione del fondo' : 'Comunicato su fatti rilevanti');
   function evText(e) {
@@ -334,26 +334,26 @@ export function bigInvestors(X) {
     if (e.hold && e.hold.length) return `possiede ${sh(e.hold.reduce((a, x) => a + x.after, 0))} azioni`;
     return '';
   }
-  const evRow = (cik, e, seen) => `<a class="row" href="${url(cik, e.acc)}" target="_blank" rel="noopener"><div class="w"><div class="t1">${e.issuer ? esc((e.sym || '').split(/[\s,;]/)[0] || e.issuer) + ' · ' : ''}${esc(e.form)}${seen && e.filed > seen ? ' <span class="bi-tag">nuovo</span>' : ''}</div><div class="t2">${FORM(e.form)}${evText(e) ? ': ' + evText(e) : ''}</div></div><span class="n muted" style="font-size:12px;white-space:nowrap">${dShort(e.filed)}</span></a>`;
+  const evRow = (cik, e, seen) => `<a class="row" href="${url(cik, e.acc)}" target="_blank" rel="noopener"><div class="w"><div class="t1">${e.issuer ? esc((e.sym || '').split(/[\s,;]/)[0] || e.issuer) + ' · ' : ''}${esc(e.form)}${seen && e.filed > seen ? ' <span class="bi-tag">nuovo</span>' : ''}</div><div class="t2">${FORM(e.form)}${evText(e) ? ': ' + evText(e) : ''}</div></div><span class="n muted" style="font-size:13.5px;white-space:nowrap">${dShort(e.filed)}</span></a>`;
   function viewDocs(inv) {
     const f = app.biForm || 'tutti', l = of('iev', inv.cik).filter((e) => (f === 'op' ? isTxForm(e.form) : f === 'quote' ? isStake(e.form) : f === 'bil' ? !isTxForm(e.form) && !isStake(e.form) : true)).sort((a, b) => b.filed.localeCompare(a.filed) || b.acc.localeCompare(a.acc));
     const n = app.biMore || 40;
     return `<div class="chips" role="group" aria-label="Tipo di documento">${[['tutti', 'Tutti'], ['op', 'Operazioni (3/4/5)'], ['quote', 'Quote (13D/13G)'], ['bil', 'Bilanci e altro']].map(([k, t]) => `<button type="button" class="chip ${f === k ? 'on' : ''}" data-form="${k}">${t}</button>`).join('')}</div>
-      <div class="card list" style="padding:0 14px;margin-top:10px">${l.slice(0, n).map((e) => evRow(inv.cik, e, app.biSeen || inv.seen)).join('') || '<p class="note" style="padding:12px 0">Nessun documento di questo tipo.</p>'}</div>
-      ${l.length > n ? '<button type="button" class="btn light block" id="bi-more" style="margin-top:8px">Mostra altri</button>' : ''}<p class="note" style="padding:0 6px">Ogni riga apre il documento originale sul sito della SEC, in inglese.</p>`;
+      <div class="card list" style="margin-top:10px">${l.slice(0, n).map((e) => evRow(inv.cik, e, app.biSeen || inv.seen)).join('') || '<p class="note" style="padding:12px 0">Nessun documento di questo tipo.</p>'}</div>
+      ${l.length > n ? '<button type="button" class="btn light block" id="bi-more" style="margin-top:8px">Mostra altri</button>' : ''}<p class="note" style="">Ogni riga apre il documento originale sul sito della SEC, in inglese.</p>`;
   }
   function viewOpts(inv, B) {
     const i = inv.extra || [];
-    return `<div class="stack" style="max-width:760px"><section class="card stack"><div class="lbl">Nuovi 13F</div>
+    return `<div class="stack" style="max-width:760px"><section class="card stack"><div class="ct">Nuovi 13F</div>
       ${[[false, 'Su mia conferma: prima vedo cosa cambia'], [true, 'In automatico, appena depositati']].map(([v, l]) => `<label class="n bi-radio"><input type="radio" name="bi-auto" value="${v}" ${!!inv.auto === v ? 'checked' : ''}> ${l}</label>`).join('')}
       <p class="note">Form 4, 13D/13G e gli altri documenti si aggiungono sempre da soli.${inv.checked ? ` Ultimo controllo: ${new Date(inv.checked).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}.` : ''}</p>
       <button type="button" class="btn light block" id="bi-check">Controlla ora</button></section>
-      <form class="card stack" id="bi-fund"><div class="lbl">Fondo collegato (N-PORT)</div><p class="note" style="margin:0">Se l'investitore gestisce un fondo comune americano, il modulo N-PORT mostra anche i titoli fuori dagli USA.</p>
+      <form class="card stack" id="bi-fund"><div class="ct">Fondo collegato (N-PORT)</div><p class="note" style="margin:0">Se l'investitore gestisce un fondo comune americano, il modulo N-PORT mostra anche i titoli fuori dagli USA.</p>
       ${inv.fund ? `<div class="kv"><span>${esc(inv.fund.name)}</span><button type="button" class="more" id="bi-unfund">Scollega</button></div>` : `<label class="field">Nome del fondo<input class="small" name="q" autocomplete="off"></label><button class="btn light block">Cerca</button><div id="bi-fres"></div>`}</form>
-      <form class="card stack" id="bi-extra"><div class="lbl">Quote scritte a mano</div>${i.map((x, k) => `<div class="kv"><span>${esc(x.n)} · ${fmt(x.pct, 2)}% al ${dShort(x.d)}</span><button type="button" class="more" data-xdel="${k}">Togli</button></div>`).join('')}
+      <form class="card stack" id="bi-extra"><div class="ct">Quote scritte a mano</div>${i.map((x, k) => `<div class="kv"><span>${esc(x.n)} · ${fmt(x.pct, 2)}% al ${dShort(x.d)}</span><button type="button" class="more" data-xdel="${k}">Togli</button></div>`).join('')}
       <div class="cards2"><label class="field">Società<input class="small" name="n" required></label><label class="field">Codice (facoltativo)<input class="small" name="t"></label><label class="field">Quota %<input class="small" name="pct" inputmode="decimal" required></label><label class="field">Al giorno<input class="small" type="date" name="d" value="${M.today()}" required></label></div>
       <button class="btn light block">Aggiungi o aggiorna</button></form>
-      <section class="card stack"><div class="lbl">Dati</div><button type="button" class="btn light block" id="bi-csv" ${B.periods.length ? '' : 'disabled'}>Esporta per Numbers o Excel (CSV)</button><button type="button" class="btn light block" id="bi-del" style="color:var(--down)">Smetti di seguire ${esc(inv.name)}</button></section></div>`;
+      <section class="card stack"><div class="ct">Dati</div><button type="button" class="btn light block" id="bi-csv" ${B.periods.length ? '' : 'disabled'}>Esporta per Numbers o Excel (CSV)</button><button type="button" class="btn light block" id="bi-del" style="color:var(--down)">Smetti di seguire ${esc(inv.name)}</button></section></div>`;
   }
   function viewConfirm(inv, period) {
     const id = `${inv.cik}-${period}`, s = S().inp.get(id);
@@ -366,8 +366,8 @@ export function bigInvestors(X) {
     if (old) { what = 'Cosa cambia con la rettifica'; const k = base.periods.indexOf(period), was = (key) => { const t = base.titles.get(key); return t && t.q[k] ? t.q[k].sh : 0; };
       m = [...B.titles.values()].filter((t) => t.q[i].sh !== was(t.key)).map((t) => ({ t, kind: !was(t.key) ? 'new' : t.q[i].sh ? (t.q[i].sh > was(t.key) ? 'up' : 'down') : 'out', c: { sh: t.q[i].sh, prev: was(t.key), pct: was(t.key) ? t.q[i].sh / was(t.key) - 1 : null, bp: null, imp: null } })); }
     return top + `<div class="pad wrap" style="max-width:760px"><div class="card bi-ok"><button type="button" class="btn block" id="bi-yes">Conferma e aggiorna</button><button type="button" class="btn light block" id="bi-no">Scarta</button></div>
-      <div class="sechead" style="margin-top:16px"><h2 class="sec">${what}</h2></div><div class="card" style="padding:0">${m.map((x) => moveRow(inv, x)).join('') || '<p class="note" style="padding:12px 14px">Nessuna differenza nelle azioni.</p>'}</div>
-      <p class="note" style="padding:0 6px">Totale dichiarato ${big(B.total[period])}. <a href="${url(inv.cik, s.accs[0])}" target="_blank" rel="noopener">Documento originale</a></p></div>`;
+      <div class="sechead" style="margin-top:16px"><h2 class="sec">${what}</h2></div><div class="card">${m.map((x) => moveRow(inv, x)).join('') || '<p class="note" style="padding:12px 14px">Nessuna differenza nelle azioni.</p>'}</div>
+      <p class="note" style="">Totale dichiarato ${big(B.total[period])}. <a href="${url(inv.cik, s.accs[0])}" target="_blank" rel="noopener">Documento originale</a></p></div>`;
   }
 
   // ---------- Pagina del titolo ----------
@@ -382,28 +382,28 @@ export function bigInvestors(X) {
     const evs = of('iev', cik).filter((e) => e.sym && e.sym.split(/[\s,;]+/).some((s) => s.replace(/[/-]/, '.') === t.tk) || (e.cusip && cmap()[e.cusip] === t.tk && t.tk)).sort((x, y) => y.filed.localeCompare(x.filed));
     const others = invs().filter((i) => i.cik !== cik).map((i) => ({ i, t: data(i.cik).titles.get(key) })).filter((x) => x.t && now(x.t) > 0), me = held(t.tk), hint = t.q.find((c) => c.hint);
     const y = a != null && t.tk && M.getMetrics(t.tk);
-    return `<header class="hero"><a class="back" href="#/investitori/${cik}">${ICON.back}${esc(inv.name)}</a><h1>${esc(label(t))}${t.tk ? ' · ' + esc(nm(t)) : ''}</h1>${p != null ? `<div class="big" style="font-size:32px;margin-top:8px">${cur(p, 'USD')}</div>` : ''}</header>
+    return `<header class="hero"><a class="back" href="#/investitori/${cik}">${ICON.back}${esc(inv.name)}</a>${t.tk ? `<div class="lbl">${esc(label(t))}</div>` : ''}<h1>${esc(t.tk ? nm(t) : label(t))}</h1>${p != null ? `<div class="big" style="font-size:32px;margin-top:8px">${cur(p, 'USD')}</div>` : ''}</header>
     <div class="pad wrap"><div class="cols"><section><section class="card">
-      <div class="lbl">Posizione di ${esc(inv.name)}</div>
+      <div class="ct">Posizione di ${esc(inv.name)}</div>
       <div class="kv"><span>Azioni</span><strong>${now(t) ? fmt(now(t), 0) : 'venduta'}</strong></div>
       <div class="kv"><span>Ultimo dato</span><strong>${t.live ? `Form 4, ${dShort(t.live.d)}` : `13F, ${qn(B.periods[B.periods.length - 1])}`}</strong></div>
       ${t.w ? `<div class="kv"><span>Peso al ${qn(B.periods[B.periods.length - 1])}</span><strong>${pct(t.w, 2, false)}</strong></div>` : ''}
       ${t.opt || !now(t) ? '' : `<div class="kv"><span>Prezzo medio d'acquisto (stima)</span><span><strong>${a != null ? cur(a, 'USD') : 'non noto'}</strong> <button type="button" class="more bi-e" id="bi-avg">Modifica</button></span></div>
       ${(inv.anchors || {})[key] ? `<div class="note" style="margin:0 0 4px">Fissato da te a ${cur(inv.anchors[key].v, 'USD')} il ${dShort(inv.anchors[key].on)}. I nuovi acquisti lo aggiornano.</div>` : ''}
       ${a != null ? `<div class="kv"><span>${cov < 0.5 ? 'Prezzo di oggi su questa media' : 'Prezzo di oggi sul medio'}</span><strong class="${clsP(g)}">${sp(g)}</strong></div>${y && y.divYield && p ? `<div class="kv"><span>Dividendo sul prezzo medio</span><strong>${pct((y.divYield * p) / a, 2, false)}</strong></div>` : ''}` : ''}`}
-      ${!t.opt && now(t) ? `<div class="lbl" style="margin-top:14px">Metodo, per quota di azioni</div>${mixTxt(t)}` : ''}
+      ${!t.opt && now(t) ? `<div class="ct" style="margin-top:14px">Metodo, per quota di azioni</div>${mixTxt(t)}` : ''}
       ${me ? `<a class="btn light block" href="#/t/${encodeURIComponent(me.isin)}" style="margin-top:10px">Apri la tua posizione (${fmt(me.qty, 0)} azioni)</a>` : ''}
       ${t.tk && !t.opt && now(t) ? (S().opp.has(t.tk) ? `<a class="btn light block" href="#/opportunita/${encodeURIComponent(t.tk)}" style="margin-top:8px">Apri in Opportunità</a>` : '<button type="button" class="btn light block" id="bi-follow" style="margin-top:8px">Segui in Opportunità</button>') : ''}
       </section>
-      ${hint ? `<section class="card stack bi-warn"><div class="lbl">Possibile frazionamento</div><p class="bi-p">Nel ${qs(hint.period)} il prezzo e le azioni si sono mossi come in un frazionamento ${splitTxt(hint.hint)}. È corretto?</p><div class="bi-2"><button type="button" class="btn" data-split="${hint.period}|${hint.hint}">Sì, correggi</button><button type="button" class="btn light" data-nosplit="${hint.period}">No</button></div></section>` : ''}
-      <section class="card"><div class="lbl">Azioni per trimestre</div>${barChart({ labels: lab, series: [{ name: 'Azioni', values: vals, color: '#1f78c8' }], width: cw(window.innerWidth >= 900 ? 2 / 3 : 1), height: 180, label: `Azioni di ${label(t)} per trimestre`, yfmt: (v) => (v >= 1e6 ? fmt(v / 1e6, 0) + 'M' : v >= 1e3 ? fmt(v / 1e3, 0) + 'k' : fmt(v, 0)), capfmt: (i) => `<strong>${lab[i]}</strong> · ${fmt(vals[i], 0)} azioni` })}</section>
-      <section class="card"><div class="trend-h"><div class="lbl">Acquisti e vendite</div><button type="button" class="more" id="bi-how">Come si calcola</button></div>
+      ${hint ? `<section class="card stack bi-warn"><div class="ct">Possibile frazionamento</div><p class="bi-p">Nel ${qs(hint.period)} il prezzo e le azioni si sono mossi come in un frazionamento ${splitTxt(hint.hint)}. È corretto?</p><div class="bi-2"><button type="button" class="btn" data-split="${hint.period}|${hint.hint}">Sì, correggi</button><button type="button" class="btn light" data-nosplit="${hint.period}">No</button></div></section>` : ''}
+      <section class="card"><div class="ct">Azioni per trimestre</div>${barChart({ labels: lab, series: [{ name: 'Azioni', values: vals, color: 'var(--c-1)' }], width: cw(window.innerWidth >= 900 ? 2 / 3 : 1), height: 180, label: `Azioni di ${label(t)} per trimestre`, yfmt: (v) => (v >= 1e6 ? fmt(v / 1e6, 0) + 'M' : v >= 1e3 ? fmt(v / 1e3, 0) + 'k' : fmt(v, 0)), capfmt: (i) => `<strong>${lab[i]}</strong><span class="ci">${fmt(vals[i], 0)} azioni</span>` })}</section>
+      <section class="card"><div class="trend-h"><div class="ct">Acquisti e vendite</div><button type="button" class="more" id="bi-how">Come si calcola</button></div>
       ${t.live ? `<div class="bi-h"><div><strong>Dopo il ${qn(B.periods[B.periods.length - 1])}</strong><span class="${clsP(t.live.pct)}">${sp(t.live.pct)}</span></div><p>${sh(t.live.from)} → ${sh(t.live.sh)}${t.live.bp ? ` · ${sh(t.live.bs)} comprate a <b>${cur(t.live.bp, 'USD')}</b>, ${HOW[t.live.how]}` : ''}${t.live.bp && t.live.sh - t.live.from - t.live.bs > 1 ? ` · altre ${sh(t.live.sh - t.live.from - t.live.bs)} senza prezzo dichiarato, stimate allo stesso prezzo` : ''}${t.live.avg != null ? ` · nuovo medio <b>${cur(t.live.avg, 'USD')}</b>` : ''}</p>${t.live.auto ? '<button type="button" class="more" data-tr="L">Modifica il prezzo</button>' : ''}</div>` : ''}
       ${hist.map((c) => `<div class="bi-h"><div><strong>${qs(c.period)}</strong><span class="${clsP(c.d)}">${c.conv ? 'convertito in ' + esc(c.conv) : c.first ? 'già in portafoglio' : !c.prev ? 'nuovo' : !c.sh ? 'venduto' : c.d ? sp(c.pct) : ''}</span></div>
         <p>${c.first ? `${sh(c.sh)} azioni nel primo trimestre disponibile` : c.prev && c.sh && c.d ? `${sh(c.prev)} → ${sh(c.sh)}` : c.sh ? `${sh(c.sh)} azioni` : `da ${sh(c.prev)}`}${c.split ? ` · frazionamento ${splitTxt(c.split)}` : ''}${c.convIn ? ` · ${sh(c.convIn)} ricevute in cambio` : ''}${c.d > 0 && c.avg != null ? ` · nuovo medio <b>${cur(c.avg, 'USD')}</b>` : ''}</p>${c.bp ? `<p>Prezzo <b>${cur(c.bp, 'USD')}</b>, ${HOW[c.how]}${c.how === 'mano' ? (c.auto ? `. Calcolato: ${cur(c.auto, 'USD')}` : '') : `<br><span class="muted">${howTxt(c)}</span>`}</p>` : ''}${!t.opt && (c.d > 0 || c.first) ? `<button type="button" class="more" data-tr="${c.period}">${c.bp ? 'Modifica il prezzo' : 'Scrivi il prezzo medio di allora'}</button>` : ''}</div>`).join('')}</section></section>
-    <section class="stack" style="margin-top:12px">
-      ${others.length ? `<div class="card"><div class="lbl">Lo hanno anche</div>${others.map(({ i, t: o }) => `<div class="kv"><a href="#/investitori/${i.cik}/${encodeURIComponent(key)}">${esc(i.name)}</a><strong>${wt(o.w)}</strong></div>`).join('')}</div>` : ''}
-      ${evs.length ? `<div class="card list"><div class="lbl">Documenti SEC</div>${evs.slice(0, 15).map((e) => evRow(cik, e)).join('')}</div>` : ''}</section></div></div>`;
+    <section class="stack bi-side">
+      ${others.length ? `<div class="card"><div class="ct">Lo hanno anche</div>${others.map(({ i, t: o }) => `<div class="kv"><a href="#/investitori/${i.cik}/${encodeURIComponent(key)}">${esc(i.name)}</a><strong>${wt(o.w)}</strong></div>`).join('')}</div>` : ''}
+      ${evs.length ? `<div class="card list"><div class="ct">Documenti SEC</div>${evs.slice(0, 15).map((e) => evRow(cik, e)).join('')}</div>` : ''}</section></div></div>`;
   }
   const HOWTO = `<h2>Come si calcola il prezzo medio</h2>
     <p><strong>Nuovo medio</strong> = (medio precedente × azioni già possedute + prezzo × azioni comprate) ÷ azioni totali. Le vendite non lo cambiano, i frazionamenti sono corretti.</p>
