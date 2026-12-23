@@ -276,16 +276,19 @@ export function bigInvestors(X) {
   function viewPos(inv, B, c) {
     const rows = c.list.map((t) => {
       const l = t.q[t.q.length - 1], p = px(t), a = avgT(t), m = t.tk && M.getMetrics(t.tk), g = p && a ? p / a - 1 : null, w = t.opt || !c.tot ? null : c.v(t) / c.tot;
-      return `<a class="tr" href="#/investitori/${inv.cik}/${encodeURIComponent(t.key)}"><span style="min-width:0"><span class="t">${esc(label(t))}${held(t.tk) ? '<span class="dot-b" title="Nel tuo portafoglio"></span>' : ''}</span><span class="nm">${sh(now(t))}<span class="wide"> azioni · ${esc(nm(t))}</span></span></span>
-      <span class="r"><span class="a">${w == null ? '—' : wt(w)}</span><span class="b">${t.opt ? '' : wt(t.w) + ' al trim.'}</span></span>
-      <span class="r"><span class="a">${p != null ? cur(p, 'USD') : t.px ? cur(t.px, 'USD') : '—'}</span><span class="b">${a != null ? 'medio ' + fmt(a) + (covOf(t) < 0.98 ? '*' : '') : 'medio n.d.'}</span></span>
-      <span class="r"><span class="a ${clsP(g)}" style="font-weight:600">${g == null ? '—' : sp(g)}</span><span class="b ${t.live && t.live.pct ? clsP(t.live.pct) : clsP(l.pct ?? (l.d > 0 ? 1 : 0))}">az. ${t.live && t.live.pct ? sp(t.live.pct) : !l.prev && l.sh && !l.first ? 'nuovo' : sp(l.pct)}</span></span>
+      const isNew = !(t.live && t.live.pct) && !l.prev && l.sh && !l.first, dq = t.live && t.live.pct ? t.live.pct : l.pct, q = t.tk && M.getQuotes()[t.tk], day = q && q.price && q.prevClose ? q.price / q.prevClose - 1 : null;
+      const arrow = (x) => `${x > 0 ? '▲' : '▼'} ${fmt(Math.abs(x) * 100, Math.abs(x) >= 10 ? 0 : 1)}%`;
+      const chg = isNew ? ' <span class="up">nuovo</span>' : dq && Math.abs(dq) >= 0.0005 ? ` <span class="${clsP(dq)}">${arrow(dq)}</span>` : '';
+      return `<a class="tr inv" href="#/investitori/${inv.cik}/${encodeURIComponent(t.key)}"><span style="min-width:0"><span class="t">${esc(label(t))}${held(t.tk) ? '<span class="dot-b" title="Nel tuo portafoglio"></span>' : ''}</span><span class="nm">${sh(now(t))}${chg}<span class="wide"> · ${esc(nm(t))}</span></span></span>
+      <span class="r"><span class="a">${w == null ? '—' : wt(w)}</span><span class="b">${t.opt ? '' : 'era ' + wt(t.w)}</span></span>
+      <span class="r"><span class="a">${p != null ? cur(p, 'USD') : t.px ? cur(t.px, 'USD') : '—'}</span><span class="b ${Math.abs(day || 0) < 0.0005 ? '' : clsP(day)}">${day == null ? '&nbsp;' : Math.abs(day) < 0.0005 ? '0,0%' : arrow(day)}</span></span>
+      <span class="r"><span class="a ${clsP(g)}" style="font-weight:600">${g == null ? '<span class="muted" style="font-weight:400">n.d.</span>' : sp(g)}</span><span class="b">${a != null ? 'medio ' + fmt(a) + (covOf(t) < 0.98 ? '*' : '') : '&nbsp;'}</span></span>
       <span class="r wide"><span class="a">${big(c.v(t))}</span><span class="b">valore</span></span><span class="r wide"><span class="a">${big(t.val)}</span><span class="b">al trimestre</span></span>
       <span class="r wide"><span class="a">${m && m.divYield ? pct(m.divYield, 2, false) : '—'}</span><span class="b">rend. dividendo</span></span><span class="r wide"><span class="a">${m && m.divYield && p ? cur(m.divYield * p, 'USD') : '—'}</span><span class="b">dividendo/az.</span></span></a>`;
     }).join('');
     const star = c.list.some((t) => avgT(t) != null && covOf(t) < 0.98), none = c.list.some((t) => avgT(t) == null && !t.opt);
-    return `<div class="tbl"><div class="tr head"><span>Titolo</span><span class="r">Peso</span><span class="r">Prezzo</span><span class="r">Su medio · azioni</span><span class="r wide">Oggi</span><span class="r wide">13F</span><span class="r wide">Dividendo</span><span class="r wide">Per azione</span></div>${rows}</div>
-      <p class="note" style="">Il prezzo medio è una stima: il 13F non dice quanto è stato pagato.${star ? ' L’asterisco indica che vale solo per una parte delle azioni.' : ''}${none ? ' «n.d.»: più di metà delle azioni è stata comprata prima dei dati disponibili.' : ''} <button type="button" class="more" id="bi-how">Come si calcola</button></p>
+    return `<div class="tbl"><div class="tr inv head"><span>Titolo e azioni</span><span class="r">Peso</span><span class="r">Prezzo</span><span class="r">Guadagno</span><span class="r wide">Oggi</span><span class="r wide">13F</span><span class="r wide">Dividendo</span><span class="r wide">Per azione</span></div>${rows}</div>
+      <p class="note" style="">▲ e ▼ accanto alle azioni: quante ne ha comprate o vendute nell'ultimo trimestre o dopo. «Era»: il peso al ${qn(B.periods[B.periods.length - 1])}. Guadagno: prezzo di oggi rispetto al prezzo medio d'acquisto, che è stimato perché il 13F non lo dice.${star ? ' L’asterisco indica che vale solo per una parte delle azioni.' : ''}${none ? ' «n.d.»: più di metà delle azioni è stata comprata prima dei dati disponibili.' : ''} <button type="button" class="more" id="bi-how">Come si calcola</button></p>
       ${oppCard(inv, B)}${outside(inv, B)}`;
   }
   // Titoli che il 13F non mostra: quote dichiarate a mano e, per i fondi, il portafoglio completo N-PORT.
