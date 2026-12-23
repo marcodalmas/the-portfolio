@@ -20,7 +20,7 @@ export function bigInvestors(X) {
   const of = (kind, cik) => [...S()[kind].values()].filter((x) => x.cik === cik);
   const saveInv = (cik, patch) => put('inv', cik, { ...S().inv.get(cik), ...patch });
   const cmap = () => S().cmap.get('main') || {};
-  const call = async (b) => { try { const r = await app.sync.fn(b); noFn = false; return r; } catch (e) { if (e.code === 'nofn') noFn = true; throw e; } };
+  const call = async (b) => { app.sync.fnName = S().cfg.biFn || ''; try { const r = await app.sync.fn(b); noFn = false; return r; } catch (e) { if (e.code === 'nofn') noFn = true; throw e; } };
   const ready = () => app.sync.configured && app.sync.loggedIn;
 
   function data(cik) {
@@ -210,8 +210,13 @@ export function bigInvestors(X) {
     if (!ready()) return `<section class="card stack"><div class="lbl">Prima di iniziare</div><p class="bi-p">Big Investors legge i depositi della SEC attraverso il tuo database Supabase. Attiva la sincronizzazione su questo dispositivo.</p><a class="btn block" href="#/altro/impostazioni">Apri le impostazioni</a></section>`;
     if (!noFn) return '';
     return `<section class="card stack"><div class="lbl">Da fare una volta sola</div><p class="bi-p">La SEC non si lascia leggere direttamente da una pagina web. Serve una piccola funzione nel tuo progetto Supabase:</p>
-      <ol class="bi-ol"><li>Tocca «Copia il codice».</li><li>Su Supabase apri <strong>Edge Functions → Deploy a new function → Via Editor</strong>.</li><li>Chiamala <strong>big-investors</strong>, sostituisci il testo di esempio con il codice copiato e tocca <strong>Deploy</strong>.</li></ol>
-      <button type="button" class="btn block" id="bi-copy">Copia il codice</button><button type="button" class="btn light block" id="bi-retry">Fatto, riprova</button></section>`;
+      <ol class="bi-ol"><li>Tocca «Copia il codice».</li><li>Su Supabase apri <strong>Edge Functions → Deploy a new function → Via Editor</strong>.</li><li><strong>Prima</strong> di pubblicarla scrivi <strong>big-investors</strong> come nome, sostituisci il testo di esempio con il codice copiato e tocca <strong>Deploy</strong>.</li></ol>
+      <button type="button" class="btn block" id="bi-copy">Copia il codice</button><button type="button" class="btn light block" id="bi-retry">Fatto, riprova</button>
+      ${errMsg ? `<div class="err" role="alert">${esc(errMsg)}</div>` : ''}
+      <details class="bi-fix" ${app.biTried ? 'open' : ''}><summary>L'hai già installata e non funziona?</summary>
+      <p class="bi-p">1. Su Supabase apri <strong>Edge Functions</strong>, tocca la funzione e copia il suo indirizzo (Endpoint URL). Può essere diverso dal nome che le hai dato. Incollalo qui:</p>
+      <form id="bi-url" class="stack"><label class="field">Indirizzo della funzione<input class="small" name="u" autocomplete="off" autocapitalize="off" value="${esc(S().cfg.biFn || '')}" placeholder="https://….supabase.co/functions/v1/…"></label><button class="btn light block">Salva e riprova</button><div class="err" id="bi-uerr" role="alert"></div></form>
+      <p class="bi-p">2. Se l'indirizzo è giusto, nella stessa pagina apri <strong>Details</strong> (o Settings), disattiva <strong>Verify JWT</strong> e salva. L'accesso resta protetto: lo controlla la funzione.</p></details></section>`;
   };
   function pendingCards() {
     return [...S().inp.entries()].map(([id, s]) => {
@@ -431,7 +436,13 @@ export function bigInvestors(X) {
   function wire(cik, key, P) {
     on('#bi-how', 'onclick', () => X.openSheet(HOWTO));
     on('#bi-ref', 'onclick', () => run(invs(), true));
-    on('#bi-retry', 'onclick', () => { noFn = false; errMsg = ''; const l = invs(); if (l.length) run(l, true); keep(); });
+    on('#bi-url', 'onsubmit', async (e) => { e.preventDefault(); const v = String(new FormData(e.target).get('u')).trim(), err = (m) => { $('#bi-uerr').textContent = m; };
+      let name = v; if (/^https?:/i.test(v)) { let u; try { u = new URL(v); } catch { return err('Indirizzo non valido.'); }
+        const mine = new URL(app.sync.cfg.url).host; if (u.host.split('.')[0] !== mine.split('.')[0]) return err(`Questa funzione sta in un altro progetto Supabase. The Portfolio usa ${mine}: installala lì.`);
+        name = u.pathname.split('/').filter(Boolean).pop() || ''; }
+      if (!/^[\w-]+$/.test(name) || /^v1$/.test(name)) return err('Incolla l’indirizzo completo della funzione, che finisce con il suo nome.');
+      document.activeElement.blur(); await X.saveCfg({ biFn: name }); noFn = false; errMsg = ''; app.biTried = true; const l = invs(); if (l.length) run(l, true); keep(); });
+    on('#bi-retry', 'onclick', () => { app.biTried = true; noFn = false; errMsg = ''; const l = invs(); if (l.length) run(l, true); keep(); });
     on('#bi-copy', 'onclick', async () => { try { const t = fetch(FN_PATH, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(); return r.text(); });
       // Safari vuole la copia legata al tocco: si passa la promessa, non il testo già scaricato.
       if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': t.then((x) => new Blob([x], { type: 'text/plain' })) })]); else await navigator.clipboard.writeText(await t);

@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '1.12.0';
+const VERSION = '1.12.1';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -258,7 +258,7 @@ async function enter() {
   refreshAll();
 }
 
-const BI = bigInvestors({ app, M, $, esc, fmt, cur, pct, clsP, dShort, ICON, toast, undoToast, syncSoon, render, softRender, barChart, cw, openSheet, parseNum: (x) => parseNum(x) });
+const BI = bigInvestors({ app, M, $, esc, fmt, cur, pct, clsP, dShort, ICON, toast, undoToast, syncSoon, render, softRender, barChart, cw, openSheet, saveCfg, parseNum: (x) => parseNum(x) });
 
 async function reload() {
   app.state = await app.store.loadState(); BI.reset();
