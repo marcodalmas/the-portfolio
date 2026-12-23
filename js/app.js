@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.2.0';
+const VERSION = '2.2.1';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -1216,23 +1216,14 @@ function viewTax(back) {
   <p class="note" style="">Se in dichiarazione hai riportato un importo diverso da quello calcolato (per esempio quello del rendiconto DEGIRO), scrivilo nel "Risultato dichiarato": le minus si riportano da quello. Non sono un commercialista: verifica sempre con il tuo.</p></div>`;
 }
 
-// ---------- Tema chiaro o scuro ----------
-// 'auto' segue iPhone e Mac. La scelta vale per il dispositivo, non si sincronizza.
-const themeMode = () => { try { return localStorage.getItem('tp.theme') || 'auto'; } catch { return 'auto'; } };
-const darkMq = matchMedia('(prefers-color-scheme: dark)');
-function applyTheme() {
-  const m = themeMode(), t = m === 'auto' ? (darkMq.matches ? 'dark' : 'light') : m;
-  document.documentElement.dataset.theme = t;
-  $('meta[name=theme-color]')?.setAttribute('content', t === 'dark' ? '#0f1516' : '#ffffff');
-}
-darkMq.addEventListener('change', applyTheme);
+const hhmm = (d) => d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 
 function viewSettings(back) {
   const k = M.keys(); const s = app.sync.cfg; const mode = app.state.cfg.taxMode || 'netto';
   return `<header class="hero">${back}<h1>Impostazioni</h1></header><div class="pad wrap narrow">
   <div class="card stack"><div class="ct">Aspetto</div>
-    <div class="chips" role="group" aria-label="Aspetto">${[['auto', 'Come iPhone e Mac'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([v, l]) => `<button type="button" class="chip ${v === themeMode() ? 'on' : ''}" data-theme-set="${v}" aria-pressed="${v === themeMode()}">${l}</button>`).join('')}</div>
-    <p class="note" style="margin:0">Vale solo per questo dispositivo.</p></div>
+    <div class="chips" role="group" aria-label="Aspetto">${[['sun', 'Alba e tramonto'], ['auto', 'Come iPhone e Mac'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([v, l]) => `<button type="button" class="chip ${v === window.tpTheme.mode() ? 'on' : ''}" data-theme-set="${v}" aria-pressed="${v === window.tpTheme.mode()}">${l}</button>`).join('')}</div>
+    <p class="note" style="margin:12px 0 0">${(() => { const t = window.tpTheme.sun(new Date()); return `Con «Alba e tramonto» oggi è chiaro dalle ${hhmm(t.rise)} alle ${hhmm(t.set)}, come in The Ledger.`; })()} La scelta vale solo per questo dispositivo.</p></div>
   <form class="card stack" id="f-keys"><div class="ct">Dati di mercato</div>
     <p class="note" style="margin:0">Le chiavi sono gratuite. Si salvano cifrate nel tuo archivio: con la sincronizzazione attiva arrivano anche sugli altri dispositivi.</p>
     <label class="field">Chiave Finnhub (prezzi) · finnhub.io → Get free API key<input class="small" name="finnhub" value="${esc(k.finnhub)}" autocomplete="off"></label>
@@ -1271,7 +1262,7 @@ function wireMore(sub) {
   if (sub === 'impostazioni') {
     $('#f-keys').onsubmit = async (e) => { e.preventDefault(); const fd = new FormData(e.target); const k = { finnhub: String(fd.get('finnhub') || '').trim(), alphavantage: String(fd.get('alphavantage') || '').trim() }; M.setKeys(k); await saveCfg({ apiKeys: k }); toast('Chiavi salvate su tutti i dispositivi'); refreshAll(true); };
     $('#incfx').onchange = async (e) => { await saveCfg({ includeAutofx: e.target.checked }); recompute(); toast(e.target.checked ? 'AutoFX incluso nel costo fiscale' : 'AutoFX escluso dal costo fiscale'); };
-    document.querySelectorAll('[data-theme-set]').forEach((b) => b.onclick = () => { try { localStorage.setItem('tp.theme', b.dataset.themeSet); } catch {} applyTheme(); app._keepScroll = true; render(); });
+    document.querySelectorAll('[data-theme-set]').forEach((b) => b.onclick = () => { window.tpTheme.set(b.dataset.themeSet); app._keepScroll = true; render(); });
     document.querySelectorAll('input[name=tm]').forEach((r) => r.onchange = async () => { await saveCfg({ taxMode: r.value }); recompute(); toast('Metodo aggiornato'); });
     const sn = $('#sync-now'); if (sn) sn.onclick = async () => { sn.textContent = 'Sincronizzo…'; try { const r = await app.sync.run(app.store); await reload(); app._keepScroll = true; render(); toast(`Sincronizzato: ${r.pulled} ricevuti, ${r.pushed} inviati`); } catch (er) { sn.textContent = 'Sincronizza ora'; $('#sync-err').textContent = syncMsg(er); } };
     $('#f-sync').onsubmit = async (e) => {
