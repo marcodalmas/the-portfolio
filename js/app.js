@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.2.1';
+const VERSION = '2.2.2';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -253,7 +253,8 @@ function renderRekey(rmeta, oldKey, typed = '') {
 
 async function enter() {
   await reload();
-  window.onhashchange = render;
+  window.onhashchange = onNav; window.history.scrollRestoration = 'manual'; markNav();
+  document.addEventListener('click', (e) => { app._back = !!e.target.closest?.('a.back'); }, true);
   render();
   refreshAll();
 }
@@ -540,6 +541,17 @@ function wire() {
   renderStatus();
 }
 
+// Una pagina nuova si apre dall'inizio; tornando indietro si ritrova il punto in cui si era.
+// Se cambiano solo i filtri (stesso indirizzo prima del «?») la pagina resta ferma.
+const navPos = {};
+const navPath = () => (location.hash || '#/').split('?')[0];
+function markNav() { app._nav = navPath(); if (!window.history.state?.tp) window.history.replaceState({ tp: 1 }, ''); }
+function onNav() {
+  const from = app._nav, to = navPath(), y = window.scrollY, back = app._back || !!window.history.state?.tp;
+  if (from) navPos[from] = y;
+  app._back = false; render(); markNav();
+  window.scrollTo(0, to === from ? y : back ? navPos[to] || 0 : 0);
+}
 function render() {
   if (!app.state) return;
   const h = location.hash || '#/';
@@ -549,7 +561,7 @@ function render() {
   let html, active = '#/';
   if (!parts.length) html = viewPortfolio();
   else if (parts[0] === 't') html = viewTitle(decodeURIComponent(parts[1]));
-  else if (parts[0] === 'opportunita') { active = '#/opportunita'; html = parts[1] === 'pesi' ? viewWeights() : parts[1] ? viewOppDetail(decodeURIComponent(parts[1])) : viewOpps(params.get('f') || 'tutte', params.get('o') || 'sconto'); }
+  else if (parts[0] === 'opportunita') { active = '#/opportunita'; html = parts[1] === 'pesi' ? viewWeights() : parts[1] === 'titoli' ? viewPick() : parts[1] ? viewOppDetail(decodeURIComponent(parts[1])) : viewOpps(params.get('f') || 'tutte', params.get('o') || 'sconto'); }
   else if (parts[0] === 'investitori') { active = '#/investitori'; html = BI.view(parts, params); }
   else if (parts[0] === 'dividendi') { active = '#/dividendi'; html = viewDividends(params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'y' + thisYear()), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
   else if (parts[0] === 'movimenti') { active = '#/movimenti'; html = viewMoves(params.get('f') || 'tutti', params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'tutto'), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
@@ -565,7 +577,9 @@ function render() {
   if (parts[0] === 'grafici') wireCharts2(parts[1] ? decodeURIComponent(parts[1]) : '');
   else app.cbDraft = null;
   wireFilters();
+  if (parts[0] !== 'opportunita' || parts[1] !== 'titoli') app.pick = null;
   if (parts[0] === 'opportunita' && parts[1] === 'pesi') wireWeights();
+  else if (parts[0] === 'opportunita' && parts[1] === 'titoli') wirePick();
   else { app.wDraft = null; if (parts[0] === 'opportunita') wireOpps(parts[1] ? decodeURIComponent(parts[1]) : null); }
   if (app._keepScroll) window.scrollTo(0, scroll); app._keepScroll = false;
 }
@@ -1340,7 +1354,7 @@ async function importFiles(files) {
       if (/\.json$/i.test(f.name) || text.trim().startsWith('{')) {
         const data = JSON.parse(text);
         if (data.kind !== 'tp-opportunita' || !Array.isArray(data.items)) throw new Error('file JSON non riconosciuto');
-        const items = data.items.filter((o) => o && o.ticker).map((o) => ['opp:' + o.ticker, { ...o, ticker: String(o.ticker).toUpperCase() }]);
+        const items = data.items.filter((o) => o && o.ticker).map((o) => { const t = String(o.ticker).toUpperCase(); return ['opp:' + t, { ...o, ticker: t, budget: !!(o.budget || app.state.opp.get(t)?.budget) }]; }); // il file non toglie mai un titolo dal budget
         await app.store.putMany(items); items.forEach(([id, o]) => app.state.opp.set(o.ticker, o));
         if (data.budget && !app.state.cfg.budget) await saveCfg({ budget: data.budget });
         const imp = Object.fromEntries(Object.entries(data.weights || {}).map(([k, v]) => [k.toUpperCase(), parsePct(v)]).filter(([, v]) => v != null));
@@ -1994,7 +2008,7 @@ const pTxt = (w) => fmt(w * 100, 1).replace(/,0$/, '');
 function viewWeights() {
   const list = budgetItems(), tot = app.state.cfg.budget || 0;
   const head = `<header class="hero"><a class="back" href="#/opportunita">${ICON.back}Opportunità</a><h1>Pesi del budget</h1></header>`;
-  if (!list.length) return head + '<div class="pad wrap narrow"><div class="card"><p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p></div></div>';
+  if (!list.length) return head + '<div class="pad wrap narrow"><div class="card stack"><p class="note">Nessun titolo nel budget.</p><a class="btn block" href="#/opportunita/titoli">Scegli i titoli</a></div></div>';
   if (!app.wDraft) app.wDraft = Object.fromEntries(Object.entries(budgetPins() || {}).filter(([k]) => list.some((x) => x.tk === k)));
   const sh = budgetShares(list, null);
   list.sort((a, b) => b.bets - a.bets);
@@ -2006,6 +2020,7 @@ function viewWeights() {
       <div class="wc"><button type="button" data-step="-1" aria-label="Riduci ${esc(tk)} di un punto">−</button><label><input inputmode="decimal" autocomplete="off" aria-label="Peso di ${esc(tk)} in percentuale"><span>%</span></label><button type="button" data-step="1" aria-label="Aumenta ${esc(tk)} di un punto">+</button></div>
       <div class="wf"><span><i></i>Fondo <strong>${pTxt(f)}%</strong>${tot ? ' · ' + eur(tot * f, 0) : ''}</span><span class="wy"></span></div>
       <div class="wp"><button type="button" class="more" data-pin></button></div></div>`; }).join('')}</div>
+    <a class="btn light block" href="#/opportunita/titoli" style="margin-top:10px">Aggiungi o togli titoli</a>
     <button type="button" class="btn light block" id="w-reset" style="margin-top:10px">Torna ai pesi del fondo</button></div>`;
 }
 function wireWeights() {
@@ -2040,6 +2055,56 @@ function wireWeights() {
   $('#w-save').onclick = async () => { await saveCfg({ weights: Object.keys(D).length ? { ...D } : null }); toast('Pesi salvati'); location.hash = '#/opportunita'; };
   paint();
 }
+// Quali titoli stanno nel budget: quelli seguiti e quelli in portafoglio, anche se non sono nella lista.
+// La scelta resta in app.pick finché non salvi o esci.
+const inBudget = (t) => !!app.state.opp.get(t)?.budget;
+function viewPick() {
+  const all = new Map();
+  for (const o of app.state.opp.values()) { const c = oppCalc(o); all.set(o.ticker, { tk: o.ticker, name: c.name, inv: c.invested }); }
+  for (const p of app.res.positions) if (p.ticker && !all.has(p.ticker)) { const r = app.val.rows.find((x) => x.isin === p.isin); all.set(p.ticker, { tk: p.ticker, name: (r && (r.short || r.name)) || p.name || '', inv: p.costEur }); }
+  if (!app.pick) app.pick = { on: new Set([...all.keys()].filter(inBudget)), q: '' };
+  const L = [...all.values()].sort((x, y) => x.tk.localeCompare(y.tk));
+  const row = (x) => `<label class="pk" data-find="${esc((x.tk + ' ' + x.name).toLowerCase())}"><input type="checkbox" value="${esc(x.tk)}" ${app.pick.on.has(x.tk) ? 'checked' : ''}><span class="w"><span class="wl"><strong>${esc(x.tk)}</strong> <span>${esc(x.name)}</span></span><span class="n">${x.inv ? `Hai investito ${eur(x.inv, 0)}` : ''}</span></span></label>`;
+  const G = [['Nel budget', (x) => inBudget(x.tk)], ['In portafoglio, fuori dal budget', (x) => !inBudget(x.tk) && x.inv], ['Altri titoli seguiti', (x) => !inBudget(x.tk) && !x.inv]];
+  return `<header class="hero"><a class="back" href="#/opportunita">${ICON.back}Opportunità</a><h1>Titoli nel budget</h1></header><div class="pad wrap narrow">
+    <div class="card wtot"><div><div class="ct">Scelti</div><div class="wsum" id="pk-sum" role="status"></div></div><button type="button" class="btn" id="pk-save">Salva</button></div>
+    <label class="field" style="margin-bottom:6px">Cerca<input type="search" id="pk-q" autocomplete="off" autocapitalize="characters" value="${esc(app.pick.q)}"></label>
+    ${G.map(([h, f]) => { const l = L.filter(f); return l.length ? `<section class="card pkg"><div class="ct">${h}</div>${l.map(row).join('')}</section>` : ''; }).join('')}
+    <p class="note" id="pk-none" hidden>Nessun titolo trovato.</p>
+    <a class="btn light block" href="#/opportunita/nuovo?budget=1" style="margin-top:14px">Aggiungi un titolo che non è in elenco</a></div>`;
+}
+function wirePick() {
+  const P = app.pick; if (!P) return;
+  const diff = () => ({ add: [...P.on].filter((t) => !inBudget(t)), del: [...app.state.opp.values()].filter((o) => o.budget && !P.on.has(o.ticker)).map((o) => o.ticker) });
+  const paint = () => {
+    const d = diff(), t = [d.add.length ? `+${d.add.join(', ')}` : '', d.del.length ? `−${d.del.join(', ')}` : ''].filter(Boolean).join('  ');
+    $('#pk-sum').innerHTML = `<strong>${P.on.size}</strong><span>${esc(t || 'nessuna modifica')}</span>`; $('#pk-save').disabled = !t;
+  };
+  const find = () => {
+    const s = P.q.trim().toLowerCase(); let n = 0;
+    document.querySelectorAll('.pk').forEach((e) => { e.hidden = !!s && !e.dataset.find.includes(s); if (!e.hidden) n++; });
+    document.querySelectorAll('.pkg').forEach((g) => { g.hidden = !g.querySelector('.pk:not([hidden])'); }); $('#pk-none').hidden = n > 0;
+  };
+  document.querySelectorAll('.pk input').forEach((c) => c.onchange = () => { if (c.checked) P.on.add(c.value); else P.on.delete(c.value); paint(); });
+  $('#pk-q').oninput = (e) => { P.q = e.target.value; find(); };
+  $('#pk-save').onclick = async () => {
+    const d = diff(), old = [...d.add, ...d.del].map((t) => [t, app.state.opp.get(t)]);
+    for (const [t, o] of old) {
+      const r = app.val.rows.find((x) => x.ticker === t);
+      await putOpp(t, { ...(o || { ticker: t, name: (r && (r.short || r.name)) || '', fund: '', entry: null, fundShares: null }), budget: P.on.has(t) });
+    }
+    const zero = budgetRows().filter((x) => d.add.includes(x.o.ticker) && x.share < 0.0005).map((x) => x.o.ticker);
+    location.hash = zero.length ? '#/opportunita/pesi' : '#/opportunita';
+    const msg = [d.add.length ? `${d.add.join(', ')} nel budget` : '', d.del.length ? `${d.del.join(', ')} fuori dal budget` : ''].filter(Boolean).join(', ');
+    undoToast(zero.length ? `${msg}. Ora assegna il peso a ${zero.join(', ')}` : msg, async () => { for (const [t, o] of old) await putOpp(t, o); app.wDraft = null; app._keepScroll = true; render(); }, 9000);
+  };
+  paint(); find();
+}
+// Salva un titolo seguito, o lo toglie se non c'era.
+async function putOpp(t, o) {
+  if (o) { await app.store.put('opp:' + t, o); app.state.opp.set(t, o); } else { await app.store.remove('opp:' + t); app.state.opp.delete(t); }
+  syncSoon();
+}
 function viewOpps(f, order) {
   const list = [...app.state.opp.values()].map((o) => ({ o, c: oppCalc(o) }));
   const head = `<header class="hero"><div class="top"><span class="brand">Opportunità</span>${eyeBtn()}</div>`;
@@ -2072,7 +2137,8 @@ function viewOpps(f, order) {
   <section class="side-col"><div class="card" style="margin-bottom:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:4px 10px;flex-wrap:wrap"><div class="ct" style="display:flex;align-items:center;gap:2px">Budget <button type="button" class="iconbtn sm" data-info="budget" aria-label="Come si divide il budget">${ICON.info}</button></div>
     <label class="n" style="font-size:13.5px;color:var(--muted);display:flex;align-items:center;gap:6px">Totale € <input id="budget" inputmode="decimal" value="${tot ? fmt(tot, 0) : ''}" aria-label="Budget totale in euro" style="width:96px;height:34px;text-align:right;border:1px solid var(--edge);border-radius:4px;padding:0 8px;font-family:var(--sans)"></label></div>
-    ${br.length ? pairedBars(br.map((x) => ({ label: x.o.ticker, a: x.planned, b: x.c.invested, aText: eur(x.planned, 0), bText: eur(x.c.invested, 0), ref: x.fundPlanned, refText: `fondo ${pTxt(x.fund)}%`, pctText: pTxt(x.share) + '%', note: Math.abs(x.delta) > 0.5 ? eur(-x.delta, 0, { signed: true }) : '0 €', href: '#/opportunita/' + encodeURIComponent(x.o.ticker) })), { aName: 'Previsto', bName: 'Investito', refName: budgetPins() ? 'Peso del fondo' : '' }) + `<a class="btn light block" href="#/opportunita/pesi" style="margin-top:14px">${ICON.edit}Modifica pesi</a>` : '<p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p>'}
+    ${br.length ? pairedBars(br.map((x) => ({ label: x.o.ticker, a: x.planned, b: x.c.invested, aText: eur(x.planned, 0), bText: eur(x.c.invested, 0), ref: x.fundPlanned, refText: `fondo ${pTxt(x.fund)}%`, pctText: pTxt(x.share) + '%', note: Math.abs(x.delta) > 0.5 ? eur(-x.delta, 0, { signed: true }) : '0 €', href: '#/opportunita/' + encodeURIComponent(x.o.ticker) })), { aName: 'Previsto', bName: 'Investito', refName: budgetPins() ? 'Peso del fondo' : '' }) + `<a class="btn light block" href="#/opportunita/pesi" style="margin-top:14px">${ICON.edit}Modifica pesi</a><a class="btn light block" href="#/opportunita/titoli" style="margin-top:10px">Aggiungi o togli titoli</a>` : '<p class="note">Nessun titolo nel budget.</p><a class="btn light block" href="#/opportunita/titoli">Scegli i titoli</a>'}
+    ${(() => { const out = br.length ? app.res.positions.filter((p) => p.ticker && !app.state.opp.get(p.ticker)?.budget).map((p) => esc(p.ticker)) : []; return out.length ? `<p class="note" style="margin-top:12px">In portafoglio ma fuori dal budget: <strong>${out.join(', ')}</strong></p>` : ''; })()}
   </div></section>
   <section>
     ${(() => { const open = app.filtOpen === '#/opportunita'; const n = (f !== 'tutte' ? 1 : 0) + (order !== 'sconto' ? 1 : 0);
@@ -2091,7 +2157,7 @@ function viewOpps(f, order) {
 }
 function viewOppDetail(tk) {
   const isNew = tk === 'nuovo';
-  const o = isNew ? { ticker: '', fund: 'Berkshire Hathaway' } : app.state.opp.get(tk);
+  const o = isNew ? { ticker: '', fund: 'Berkshire Hathaway', budget: /[?&]budget=1/.test(location.hash) } : app.state.opp.get(tk);
   if (!o) return `<div class="pad wrap"><p>Titolo non trovato.</p></div>`;
   const c = isNew ? { m: {} } : oppCalc(o);
   const m = c.m || {};
@@ -2141,7 +2207,7 @@ function wireOpps(tk) {
     const t = btn.dataset.del; const o = app.state.opp.get(t); if (!o) return;
     await app.store.remove('opp:' + t); app.state.opp.delete(t); syncSoon();
     app._keepScroll = true; render();
-    undoToast(`${t} tolto dalla lista`, async () => { await app.store.put('opp:' + t, o); app.state.opp.set(t, o); syncSoon(); app._keepScroll = true; render(); });
+    undoToast(`${t} tolto dalla lista${o.budget ? ' e dal budget' : ''}`, async () => { await app.store.put('opp:' + t, o); app.state.opp.set(t, o); syncSoon(); app._keepScroll = true; render(); });
   });
   const b = $('#budget');
   if (b) b.onchange = async () => { await saveCfg({ budget: parseNum(b.value) || 0 }); app._keepScroll = true; render(); };
@@ -2156,12 +2222,13 @@ function wireOpps(tk) {
     const o = { ...cur, ticker, fund: String(fd.get('fund') || '').trim(), entry: parseNum(fd.get('entry')), quarter: String(fd.get('quarter') || ''), year: parseNum(fd.get('year')),
       fundShares: parseNum(fd.get('fundShares')), target: parseNum(fd.get('target')), crash: parseNum(fd.get('crash')), budget: fd.get('budget') === 'on' };
     await app.store.put('opp:' + ticker, o); app.state.opp.set(ticker, o); syncSoon();
-    toast('Salvato');
+    if (cur.budget && !o.budget) undoToast(`${ticker} è fuori dal budget`, async () => { await putOpp(ticker, { ...app.state.opp.get(ticker), budget: true }); app._keepScroll = true; render(); }, 9000);
+    else toast('Salvato');
     if (tk === 'nuovo') { location.hash = '#/opportunita/' + encodeURIComponent(ticker); M.updateQuotes([ticker]).then(() => M.updateMetrics([ticker])).then(() => { recompute(); softRender(); }).catch(() => {}); }
     else { recompute(); app._keepScroll = true; render(); }
   };
   const d = $('#opp-del');
-  if (d) d.onclick = async () => { await app.store.remove('opp:' + tk); app.state.opp.delete(tk); syncSoon(); toast('Tolto dalla lista'); location.hash = '#/opportunita'; };
+  if (d) d.onclick = async () => { const old = app.state.opp.get(tk); await putOpp(tk, null); location.hash = '#/opportunita'; undoToast(`${tk} tolto dalla lista${old?.budget ? ' e dal budget' : ''}`, async () => { await putOpp(tk, old); app._keepScroll = true; render(); }, 9000); };
 }
 
 boot().catch((e) => { $('#root').innerHTML = `<div class="gate"><h1>Errore</h1><p>${esc(e.message)}</p></div>`; });

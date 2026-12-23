@@ -218,7 +218,7 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .drop p { margin: 0 0 14px; }
 .drop .btn input { display: none; }
 .err { color: var(--down); font-size: 14px; margin-top: 8px; }
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + var(--safe-b)); display: flex; align-items: center; background: var(--ink); color: var(--paper); font-size: 14.5px; padding: 12px 18px; border-radius: 4px; z-index: 70; max-width: 90vw; }
+.toast { position: fixed; width: max-content; left: 50%; transform: translateX(-50%); bottom: calc(84px + var(--safe-b)); display: flex; align-items: center; background: var(--ink); color: var(--paper); font-size: 14.5px; padding: 12px 18px; border-radius: 4px; z-index: 70; max-width: 90vw; }
 .toast button { background: none; border: 0; color: var(--toast-a); font-weight: 700; margin-left: 14px; min-height: 32px; cursor: pointer; }
 .sim { border: 0; border-top: 4px solid var(--ink); background: var(--wash); margin: 0 calc(-1 * var(--gut)); padding: 16px var(--gut) 20px; }
 .order { margin-top: 16px; background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 14px; }
@@ -407,3 +407,7 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .wtot, .cb-prev { margin-top: min(var(--gap-t), 24px); }
 /* Finestra stretta sul computer: senza costo e P/L in valuta (restano nella scheda del titolo), così le cifre non si toccano. */
 @media (min-width: 900px) and (max-width: 1179px) { .tr.pos { grid-template-columns: minmax(0, 1.7fr) 64px repeat(5, minmax(0, 1fr)); } .tr.pos > :nth-child(7), .tr.pos > :nth-child(8) { display: none; } }
+/* Scelta dei titoli del budget */
+.pk { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--line2); cursor: pointer; } .pk:last-child { border-bottom: 0; } .pk[hidden], .pkg[hidden] { display: none; }
+.pk input { width: 22px; height: 22px; flex: none; accent-color: var(--c-1); } .pk .w { min-width: 0; display: grid; } .pk .n { font-size: 13px; color: var(--muted); } .pk .n:empty { display: none; }
+.pkg { margin-top: 24px; }
