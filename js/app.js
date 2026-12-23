@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.1.10';
+const VERSION = '2.2.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -1216,9 +1216,23 @@ function viewTax(back) {
   <p class="note" style="">Se in dichiarazione hai riportato un importo diverso da quello calcolato (per esempio quello del rendiconto DEGIRO), scrivilo nel "Risultato dichiarato": le minus si riportano da quello. Non sono un commercialista: verifica sempre con il tuo.</p></div>`;
 }
 
+// ---------- Tema chiaro o scuro ----------
+// 'auto' segue iPhone e Mac. La scelta vale per il dispositivo, non si sincronizza.
+const themeMode = () => { try { return localStorage.getItem('tp.theme') || 'auto'; } catch { return 'auto'; } };
+const darkMq = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  const m = themeMode(), t = m === 'auto' ? (darkMq.matches ? 'dark' : 'light') : m;
+  document.documentElement.dataset.theme = t;
+  $('meta[name=theme-color]')?.setAttribute('content', t === 'dark' ? '#0f1516' : '#ffffff');
+}
+darkMq.addEventListener('change', applyTheme);
+
 function viewSettings(back) {
   const k = M.keys(); const s = app.sync.cfg; const mode = app.state.cfg.taxMode || 'netto';
   return `<header class="hero">${back}<h1>Impostazioni</h1></header><div class="pad wrap narrow">
+  <div class="card stack"><div class="ct">Aspetto</div>
+    <div class="chips" role="group" aria-label="Aspetto">${[['auto', 'Come iPhone e Mac'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([v, l]) => `<button type="button" class="chip ${v === themeMode() ? 'on' : ''}" data-theme-set="${v}" aria-pressed="${v === themeMode()}">${l}</button>`).join('')}</div>
+    <p class="note" style="margin:0">Vale solo per questo dispositivo.</p></div>
   <form class="card stack" id="f-keys"><div class="ct">Dati di mercato</div>
     <p class="note" style="margin:0">Le chiavi sono gratuite. Si salvano cifrate nel tuo archivio: con la sincronizzazione attiva arrivano anche sugli altri dispositivi.</p>
     <label class="field">Chiave Finnhub (prezzi) · finnhub.io → Get free API key<input class="small" name="finnhub" value="${esc(k.finnhub)}" autocomplete="off"></label>
@@ -1257,6 +1271,7 @@ function wireMore(sub) {
   if (sub === 'impostazioni') {
     $('#f-keys').onsubmit = async (e) => { e.preventDefault(); const fd = new FormData(e.target); const k = { finnhub: String(fd.get('finnhub') || '').trim(), alphavantage: String(fd.get('alphavantage') || '').trim() }; M.setKeys(k); await saveCfg({ apiKeys: k }); toast('Chiavi salvate su tutti i dispositivi'); refreshAll(true); };
     $('#incfx').onchange = async (e) => { await saveCfg({ includeAutofx: e.target.checked }); recompute(); toast(e.target.checked ? 'AutoFX incluso nel costo fiscale' : 'AutoFX escluso dal costo fiscale'); };
+    document.querySelectorAll('[data-theme-set]').forEach((b) => b.onclick = () => { try { localStorage.setItem('tp.theme', b.dataset.themeSet); } catch {} applyTheme(); app._keepScroll = true; render(); });
     document.querySelectorAll('input[name=tm]').forEach((r) => r.onchange = async () => { await saveCfg({ taxMode: r.value }); recompute(); toast('Metodo aggiornato'); });
     const sn = $('#sync-now'); if (sn) sn.onclick = async () => { sn.textContent = 'Sincronizzo…'; try { const r = await app.sync.run(app.store); await reload(); app._keepScroll = true; render(); toast(`Sincronizzato: ${r.pulled} ricevuti, ${r.pushed} inviati`); } catch (er) { sn.textContent = 'Sincronizza ora'; $('#sync-err').textContent = syncMsg(er); } };
     $('#f-sync').onsubmit = async (e) => {
@@ -1571,7 +1586,7 @@ const CB_PRESETS = [
   { name: 'Rendimento del portafoglio e S&P 500', m: 'p.idx', p: 'tutto', g: 'auto', type: 'line' },
 ];
 const cbMetric = (k) => CB_METRICS.find((x) => x.k === k) || CB_METRICS[0];
-const CB_GRAY = '#9a978f';
+const CB_GRAY = 'var(--s0)';
 // Tutti i titoli comprati almeno una volta: prima quelli in portafoglio.
 function cbTitles() {
   const held = new Set(app.res.positions.map((p) => p.isin));
@@ -2101,7 +2116,7 @@ function viewOppDetail(tk) {
     ${(() => { const b = o.budget && budgetRows().find((x) => x.o.ticker === o.ticker); return b ? `<div class="kv"><span>Peso nel budget</span><strong>${pTxt(b.share)}% · fondo ${pTxt(b.fund)}%</strong></div>` : ''; })()}
     <div class="ct" style="margin-top:12px">Ultime 52 settimane</div>
     ${rangeBar({ lo: m.lo52, hi: m.hi52, price: c.price, entry: o.entry, fmt: (v) => fmt(v, 2) }) || '<p class="note">Dato non ancora disponibile.</p>'}
-    <div class="legend"><span><i class="box" style="background:#121212"></i>prezzo</span><span><i class="box in"></i>ingresso del fondo</span></div>
+    <div class="legend"><span><i class="box" style="background:var(--ink)"></i>prezzo</span><span><i class="box in"></i>ingresso del fondo</span></div>
     <div class="cards2" style="margin-top:10px">
       <div><div class="kv"><span>P/E</span><strong>${m.pe != null ? fmt(m.pe, 1) : '—'}</strong></div><div class="kv"><span>EPS</span><strong>${m.eps != null ? cur(m.eps, 'USD') : '—'}</strong></div></div>
       <div><div class="kv"><span>Beta</span><strong>${m.beta != null ? fmt(m.beta, 2) : '—'}</strong></div><div class="kv"><span>Capitaliz.</span><strong>${m.mcap ? fmt(m.mcap / 1000, 1) + ' mld $' : '—'}</strong></div></div>

@@ -15,8 +15,9 @@ function niceTicks(min, max, count = 4) {
   return { lo, hi, ticks };
 }
 
+// I colori sono variabili di style.css: così cambiano da soli con il tema chiaro o scuro.
 // Colori dei grafici: C.main è il soggetto (i tuoi soldi), C.alt il confronto, C.ref il riferimento neutro.
-export const C = { main: '#1f6fb5', alt: '#e08a2c', ref: '#8a8a8a', pos: '#1a7f5a', neg: '#c8382d', ink: '#121212', line: '#b5b5b5' };
+export const C = { main: 'var(--c-1)', alt: 'var(--c-alt)', ref: 'var(--c-ref)', pos: 'var(--c-pos)', neg: 'var(--c-neg)', ink: 'var(--ink)', line: 'var(--c-line)' };
 const textW = (t, px = 6.9) => String(t).length * px;
 
 // Scala: griglia sottile, valori appoggiati sopra la linea a sinistra, linea dello zero più scura.
@@ -87,11 +88,11 @@ export function lineChart(opts) {
       if (d0 * d1 < 0) { const t = d0 / (d0 - d1), xm = x0 + (x1 - x0) * t, m = A[i - 1] + (A[i] - A[i - 1]) * t; quad(x0, A[i - 1], Z[i - 1], xm, m, m, d0 > 0 ? 'p' : 'q'); quad(xm, m, m, x1, A[i], Z[i], d1 > 0 ? 'p' : 'q'); }
       else quad(x0, A[i - 1], Z[i - 1], x1, A[i], Z[i], d0 + d1 >= 0 ? 'p' : 'q');
     }
-    areas.push(`<path d="${seg.p}" fill="${C.pos}" fill-opacity=".2"/><path d="${seg.q}" fill="${C.neg}" fill-opacity=".18"/>`);
+    areas.push(`<path d="${seg.p}" fill="${C.pos}" style="fill-opacity:var(--band)"/><path d="${seg.q}" fill="${C.neg}" style="fill-opacity:var(--band)"/>`);
   }
   const hl = (opts.hlines || []).map((h) => `<line x1="${L}" x2="${W - R}" y1="${Y(h.y).toFixed(1)}" y2="${Y(h.y).toFixed(1)}" stroke="${h.color}" stroke-width="1.25" stroke-dasharray="${h.dash || '2 3'}"/>`).join('');
   // Acquisti: punto pieno. Vendite: anello. La forma basta anche senza distinguere i colori.
-  const mk = (opts.markers || []).map((m) => `<circle cx="${X(m.x).toFixed(1)}" cy="${Y(m.y).toFixed(1)}" r="${m.kind === 'sell' ? 4.5 : 5}" fill="${m.kind === 'sell' ? '#fff' : C.pos}" stroke="${m.kind === 'sell' ? C.neg : '#fff'}" stroke-width="${m.kind === 'sell' ? 2.5 : 1.5}"><title>${esc(m.title)}</title></circle>`).join('');
+  const mk = (opts.markers || []).map((m) => `<circle cx="${X(m.x).toFixed(1)}" cy="${Y(m.y).toFixed(1)}" r="${m.kind === 'sell' ? 4.5 : 5}" fill="${m.kind === 'sell' ? 'var(--paper)' : C.pos}" stroke="${m.kind === 'sell' ? C.neg : 'var(--paper)'}" stroke-width="${m.kind === 'sell' ? 2.5 : 1.5}"><title>${esc(m.title)}</title></circle>`).join('');
   registry.set(id, { opts, X, Y, W, H, L, R, T, B });
   const mkLeg = (opts.markers || []).length ? '<span><b class="mk buy"></b>acquisti</span><span><b class="mk sell"></b>vendite</span>' : '';
   const key = (name, color, dash) => `<span><i style="border-color:${color};${dash ? 'border-top-style:dotted' : ''}"></i>${esc(name)}</span>`;
@@ -128,7 +129,7 @@ export function wireCharts(root = document) {
       for (let i = 0; i < xs.length; i++) { const d = Math.abs(X(xs[i]) - px); if (d < bd) { bd = d; best = i; } }
       const x = X(xs[best]);
       cx.setAttribute('x1', x); cx.setAttribute('x2', x); cx.style.display = '';
-      dots.innerHTML = opts.series.map((s) => s.values[best] == null ? '' : `<circle cx="${x}" cy="${Y(s.values[best])}" r="4.5" fill="${s.color}" stroke="#fff" stroke-width="2"/>`).join('');
+      dots.innerHTML = opts.series.map((s) => s.values[best] == null ? '' : `<circle cx="${x}" cy="${Y(s.values[best])}" r="4.5" fill="${s.color}" stroke="var(--paper)" stroke-width="2"/>`).join('');
       cap.innerHTML = opts.capfmt(best);
     };
     const hide = () => { cx.style.display = 'none'; dots.innerHTML = ''; cap.innerHTML = opts.capfmt(xs.length - 1); };
@@ -193,7 +194,7 @@ export function rangeBar({ lo, hi, price, entry, fmt }) {
 }
 
 // Colori per più serie: ordine fisso, validato per il daltonismo (mai ciclico: oltre 8 serie si raggruppa in "Altri").
-export const PALETTE = ['#1f6fb5', '#e08a2c', '#16958a', '#c8443a', '#8a63b8', '#6f9a2f', '#d873a8', '#a35a26'];
+export const PALETTE = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `var(--s${i})`);
 
 /**
  * Barre verticali nel tempo, affiancate o impilate, con valori negativi.
@@ -240,7 +241,7 @@ export function barChart(opts) {
   registry.set(id, { bar: true, opts, n, L, R, slot, W });
   return `<div class="chart" data-chart="${id}">
     <div class="cap" id="${id}-cap" aria-live="polite">${opts.capfmt(n - 1)}</div>
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || '')}" style="width:100%;height:auto;display:block;overflow:visible"><rect class="chl" x="0" y="${T}" width="0" height="${H - T - B}" fill="#121212" fill-opacity=".06" style="display:none"/>${ax.grid}${bars}${ax.labels}<line x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" class="cg z"/>${xl}
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || '')}" style="width:100%;height:auto;display:block;overflow:visible"><rect class="chl" x="0" y="${T}" width="0" height="${H - T - B}" fill="var(--ink)" fill-opacity=".06" style="display:none"/>${ax.grid}${bars}${ax.labels}<line x1="0" x2="${W}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" class="cg z"/>${xl}
       <rect x="${L}" y="0" width="${W - L - R}" height="${H - B}" fill="transparent" class="chit"/></svg></div>`;
 }
 
@@ -265,12 +266,12 @@ export function donut(rows, { label = '', fmt = (v) => v, center = '' } = {}) {
 export function sparkline(v, { ref = null, w = 54, h = 30 } = {}) {
   const mn = Math.min(...v, ref ?? Infinity), mx = Math.max(...v, ref ?? -Infinity), k = mx - mn || 1;
   const X = (i) => 1 + i / (v.length - 1) * (w - 5), Y = (x) => 3 + (1 - (x - mn) / k) * (h - 6), n = v.length - 1;
-  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true">${ref != null ? `<line x1="0" x2="${w}" y1="${Y(ref).toFixed(1)}" y2="${Y(ref).toFixed(1)}" stroke="#8c8c8c" stroke-dasharray="2 2"/>` : ''}<path d="${v.map((x, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(x).toFixed(1)).join('')}" fill="none" stroke="${C.main}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="${X(n).toFixed(1)}" cy="${Y(v[n]).toFixed(1)}" r="2.2" fill="${C.main}"/></svg>`;
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true">${ref != null ? `<line x1="0" x2="${w}" y1="${Y(ref).toFixed(1)}" y2="${Y(ref).toFixed(1)}" stroke="var(--c-ref)" stroke-dasharray="2 2"/>` : ''}<path d="${v.map((x, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(x).toFixed(1)).join('')}" fill="none" stroke="${C.main}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="${X(n).toFixed(1)}" cy="${Y(v[n]).toFixed(1)}" r="2.2" fill="${C.main}"/></svg>`;
 }
 
 // Colori della mappa: quattro intensità per parte, con il testo sempre leggibile.
-const HEAT = { p: ['#dcebe3', '#b0d6c3', '#6bb193', '#1a7f5a'], n: ['#f6e0dd', '#edb9b3', '#de857c', '#b92d22'] };
-const heat = (g) => { if (g == null) return ['#ececea', '#121212']; const a = Math.abs(g), i = a < 0.05 ? 0 : a < 0.15 ? 1 : a < 0.3 ? 2 : 3; return [HEAT[g < 0 ? 'n' : 'p'][i], i === 3 ? '#fff' : '#121212']; };
+const HEAT = { p: [0, 1, 2, 3].map((i) => `var(--hp${i})`), n: [0, 1, 2, 3].map((i) => `var(--hn${i})`) };
+const heat = (g) => { if (g == null) return ['var(--h0)', 'var(--ink)']; const a = Math.abs(g), i = a < 0.05 ? 0 : a < 0.15 ? 1 : a < 0.3 ? 2 : 3; return [HEAT[g < 0 ? 'n' : 'p'][i], i === 3 ? 'var(--on-c)' : 'var(--ink)']; };
 /** Mappa a riquadri: area = value, colore = g (guadagno, 0.1 = 10%). rows: [{ label, value, g, text, sub, title, href }] */
 export function treemap(rows, { width = 340, height = 260, label = '' } = {}) {
   const items = rows.filter((r) => r.value > 0).sort((a, b) => b.value - a.value); if (!items.length) return '<p class="note">Nessun dato.</p>';
