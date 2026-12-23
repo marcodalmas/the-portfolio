@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.1.1';
+const VERSION = '2.1.2';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -1461,7 +1461,8 @@ function openFull(kind, arg) {
   const d = document.createElement('div'); d.className = 'full'; d.id = 'full';
   document.body.appendChild(d); document.body.style.overflow = 'hidden';
   const draw = () => {
-    const w = window.innerWidth - 32, h = Math.max(200, window.innerHeight - 190);
+    // In verticale il grafico non si allunga oltre misura: linee troppo stirate fanno sembrare ripido ogni movimento.
+    const w = window.innerWidth - 36, tall = window.innerHeight > window.innerWidth, h = Math.max(200, tall ? Math.min(window.innerHeight - 300, w * 1.4) : window.innerHeight - 190);
     let body = '';
     if (kind === 'trend') { const key = app.period || '1A'; const T = trendData(key); body = `<div class="full-h"><strong>Andamento</strong><button type="button" class="iconbtn full-x" aria-label="Chiudi">✕</button></div>${periodChips(key)}${T ? trendChart(T, w, h) : ''}`; }
     else if (kind === 'cb') { const sp = arg === '__draft' ? app.cbDraft : app.state.chart.get(arg); if (sp) body = `<div class="full-h"><strong>${esc(sp.name || cbAutoName(sp))}</strong><button type="button" class="iconbtn full-x" aria-label="Chiudi">✕</button></div>${cbChart(sp, w, h)}`; }

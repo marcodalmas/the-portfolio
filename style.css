@@ -214,6 +214,7 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .sheet p { margin: 10px 0; }
 .sheet-x { position: absolute; top: 14px; right: 12px; font-size: 18px; }
 .full { position: fixed; inset: 0; z-index: 60; background: #fff; padding: calc(10px + var(--safe-t)) 18px calc(10px + var(--safe-b)); overflow: auto; }
+@media (orientation: portrait) { .full { padding-top: calc(26px + var(--safe-t)); } }
 .full-h { display: flex; justify-content: space-between; align-items: center; min-height: 44px; font-family: var(--serif); font-size: 24px; letter-spacing: -.01em; }
 .full-h strong { font-weight: 600; } .full-x { font-family: var(--sans); font-size: 20px; }
 .full .seg { margin: 4px 0 10px; border-top: 0; } .full .seg .chip.on::before { top: auto; bottom: 0; }
@@ -223,11 +224,10 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .chart svg { touch-action: pan-y; }
 .chart .cg { stroke: #e3e3e3; stroke-width: 1; } .chart .cg.z { stroke: #6e6e6e; }
 .chart .ct { font-family: var(--sans); font-size: 12px; font-weight: 400; letter-spacing: 0; fill: #6a6a6a; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
-.chart .cl { font-family: var(--sans); font-size: 12.5px; fill: var(--ink); font-weight: 700; } .chart .cl.soft { font-weight: 400; fill: var(--muted2); }
 .chart .cx { stroke: var(--ink); stroke-width: 1; }
 .chart .cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 14px; color: var(--muted2); min-height: 24px; font-variant-numeric: tabular-nums; line-height: 1.45; margin: 6px 0 4px; }
 .chart .cap strong { color: var(--ink); font-weight: 600; } .chart .cap .ci { white-space: nowrap; } .ci i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
-.legend { display: flex; flex-wrap: wrap; gap: 5px 16px; font-size: 13px; color: var(--muted2); margin: 8px 0 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 5px 16px; font-size: 13px; color: var(--muted2); margin: 10px 0 4px; }
 .legend span { display: inline-flex; align-items: center; gap: 7px; }
 .legend i { display: inline-block; width: 18px; border-top: 2.5px solid; }
 .legend i.box { width: 12px; height: 12px; border: 0; }

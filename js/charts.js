@@ -39,19 +39,11 @@ function dateLabels(xs, X, xfmt, W, R, H) {
   }
   return out;
 }
-// Etichette a destra delle linee, spostate quanto basta per non toccarsi.
-function sideLabels(items, x, top, bottom) {
-  const L = items.slice().sort((a, b) => a.y - b.y), gap = 16;
-  L.forEach((l, i) => { l.ty = Math.max(l.y, i ? L[i - 1].ty + gap : top); });
-  for (let i = L.length - 1; i >= 0; i--) L[i].ty = Math.min(L[i].ty, i === L.length - 1 ? bottom : L[i + 1].ty - gap);
-  return L.map((l) => `${Math.abs(l.ty - l.y) > 3 ? `<path d="M${x - 5} ${l.y.toFixed(1)} L${x + 3} ${l.ty.toFixed(1)}" stroke="${l.color}" stroke-width="1" fill="none"/>` : ''}<text x="${x + 6}" y="${(l.ty + 4).toFixed(1)}" class="cl${l.soft ? ' soft' : ''}">${esc(l.text)}</text>`).join('');
-}
-
 /**
  * Grafico a linee nel tempo.
  * opts: { xs: ['YYYY-MM-DD'], series: [{ name, values: [n], color, dash, area }], yfmt(v), xfmt(d), capfmt(i) → html,
  *         markers: [{ x: 'YYYY-MM-DD', y, kind: 'buy'|'sell', title }], hlines: [{ y, label, color, dash }], height, label }
- * Le serie si leggono dall'etichetta alla fine della linea; la legenda compare solo se i nomi sono troppi o troppo lunghi.
+ * I nomi stanno nella legenda sotto il grafico, così le linee usano tutta la larghezza.
  */
 export function lineChart(opts) {
   const id = 'ch' + (++uid);
@@ -59,9 +51,7 @@ export function lineChart(opts) {
   if (n < 2) return `<p class="note">Dati insufficienti per il grafico.</p>`;
   const W = Math.round(opts.width || 640), H = opts.height || 200, T = 20, B = 24;
   const hls = (opts.hlines || []).filter((h) => h.label);
-  const direct = S.length > 1 && S.length <= 8 && S.every((s) => s.name.length <= 14);
-  const names = [...(direct ? S.map((s) => s.name) : []), ...hls.map((h) => h.label)];
-  const R = names.length ? Math.min(Math.ceil(Math.max(...names.map((t) => textW(t)))) + 10, Math.round(W * 0.36)) : 8;
+  const R = 6;
   const t0 = Date.parse(xs[0]), t1 = Date.parse(xs[n - 1]);
   let L = 0; // le linee partono dopo i valori della scala, così non si coprono
   const X = (d) => L + ((Date.parse(d) - t0) / (t1 - t0 || 1)) * (W - L - R);
@@ -69,11 +59,13 @@ export function lineChart(opts) {
   for (const h of opts.hlines || []) all.push(h.y);
   for (const m of opts.markers || []) all.push(m.y);
   const mn = Math.min(...all), mx = Math.max(...all), pad = (mx - mn) * 0.06 || 1;
-  const { lo, hi, ticks } = niceTicks(opts.zero || S.some((s) => s.area) ? Math.min(0, mn) : mn - pad, mx + pad, H > 260 ? 5 : 4);
+  // La scala segue i dati: niente fasce vuote sopra o sotto solo per arrivare a un valore tondo.
+  const lo = (opts.zero || S.some((s) => s.area)) && mn >= 0 ? 0 : mn - pad, hi = mx + pad;
+  const ticks = niceTicks(lo, hi, H > 260 ? 5 : 4).ticks.filter((v) => v >= lo && v <= hi);
   const Y = (v) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B);
   L = Math.ceil(Math.max(...ticks.map((v) => textW(opts.yfmt(v), 6.6)))) + 6;
   const ax = yAxis(ticks, Y, 0, W - R, opts.yfmt);
-  const areas = [], lines = [], ends = [], labs = [];
+  const areas = [], lines = [], ends = [];
   // Il soggetto (prima serie) si disegna per ultimo, sopra agli altri.
   S.map((s, i) => [s, i]).reverse().forEach(([s, si]) => {
     let d = '', on = false, first = -1, lastI = -1;
@@ -84,7 +76,6 @@ export function lineChart(opts) {
     lines.push(`<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.dash ? 1.75 : si === 0 || S.length > 3 ? 2.5 : 2}" ${s.dash ? 'stroke-dasharray="1.5 4"' : ''} stroke-linejoin="round" stroke-linecap="round"/>`);
     const ex = X(xs[lastI]), ey = Y(s.values[lastI]);
     if (!s.dash) ends.push(`<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="4" fill="${s.color}" stroke="#fff" stroke-width="1.5"/>`);
-    if (direct) labs.push({ y: ey, text: s.name, color: s.color, soft: !!s.dash });
   });
   // Fascia tra due serie: verde dove la prima sta sopra la seconda, rossa dove sta sotto.
   if (opts.band) {
@@ -98,17 +89,18 @@ export function lineChart(opts) {
     }
     areas.push(`<path d="${seg.p}" fill="${C.pos}" fill-opacity=".2"/><path d="${seg.q}" fill="${C.neg}" fill-opacity=".18"/>`);
   }
-  for (const h of hls) labs.push({ y: Y(h.y), text: h.label, color: h.color, soft: true });
   const hl = (opts.hlines || []).map((h) => `<line x1="${L}" x2="${W - R}" y1="${Y(h.y).toFixed(1)}" y2="${Y(h.y).toFixed(1)}" stroke="${h.color}" stroke-width="1.25" stroke-dasharray="${h.dash || '2 3'}"/>`).join('');
   // Acquisti: punto pieno. Vendite: anello. La forma basta anche senza distinguere i colori.
   const mk = (opts.markers || []).map((m) => `<circle cx="${X(m.x).toFixed(1)}" cy="${Y(m.y).toFixed(1)}" r="${m.kind === 'sell' ? 4.5 : 5}" fill="${m.kind === 'sell' ? '#fff' : C.pos}" stroke="${m.kind === 'sell' ? C.neg : '#fff'}" stroke-width="${m.kind === 'sell' ? 2.5 : 1.5}"><title>${esc(m.title)}</title></circle>`).join('');
   registry.set(id, { opts, X, Y, W, H, L, R, T, B });
   const mkLeg = (opts.markers || []).length ? '<span><b class="mk buy"></b>acquisti</span><span><b class="mk sell"></b>vendite</span>' : '';
-  const legend = (S.length > 1 && !direct) || mkLeg ? `<div class="legend">${S.length > 1 && !direct ? S.map((s) => `<span><i style="border-color:${s.color};${s.dash ? 'border-top-style:dotted' : ''}"></i>${esc(s.name)}</span>`).join('') : ''}${mkLeg}</div>` : '';
+  const key = (name, color, dash) => `<span><i style="border-color:${color};${dash ? 'border-top-style:dotted' : ''}"></i>${esc(name)}</span>`;
+  const keys = [...(S.length > 1 ? S.slice().sort((a, b) => !!a.dash - !!b.dash).map((s) => key(s.name, s.color, s.dash)) : []), ...hls.map((h) => key(h.label, h.color, true))].join('');
+  const legend = keys || mkLeg ? `<div class="legend">${keys}${mkLeg}</div>` : '';
   return `<div class="chart" data-chart="${id}">
     <div class="cap" id="${id}-cap" aria-live="polite">${opts.capfmt(n - 1)}</div>
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || '')}" style="width:100%;height:auto;display:block;overflow:visible">
-      ${ax.grid}${areas.join('')}${hl}${lines.join('')}${mk}${ends.join('')}${ax.labels}${dateLabels(xs, X, opts.xfmt, W, R, H)}${sideLabels(labs, W - R, T, H - B)}
+      ${ax.grid}${areas.join('')}${hl}${lines.join('')}${mk}${ends.join('')}${ax.labels}${dateLabels(xs, X, opts.xfmt, W, R, H)}
       <line class="cx" x1="0" x2="0" y1="${T - 8}" y2="${H - B}" style="display:none"/>
       <g class="cdots"></g>
       <rect x="${L}" y="0" width="${W - L - R}" height="${H - B}" fill="transparent" class="chit"/>
