@@ -55,7 +55,7 @@ Nella sezione Big Investors segui i portafogli dei grandi investitori dai loro d
 
 ## Collegamento con The Ledger
 
-The Portfolio pubblica nel proprio archivio cifrato i dati che servono al bilancio di The Ledger: dividendi e ritenute, vendite con plus/minusvalenza, costi del broker, versamenti e, una volta al giorno, il valore dei titoli ai prezzi di chiusura dell'ultimo giorno di borsa concluso. The Ledger li legge (dallo stesso dispositivo o dal database) e li mette nel conto economico e nella riserva di valutazione.
+The Portfolio pubblica nel proprio archivio cifrato i dati che servono al bilancio di The Ledger: dividendi e ritenute, vendite con plus/minusvalenza, imposte maturate, costi del broker, versamenti e, una volta al giorno, il valore dei titoli ai prezzi di chiusura dell'ultimo giorno di borsa concluso. The Ledger li legge (dallo stesso dispositivo o dal database) e li mette nel conto economico e nella riserva di valutazione.
 
 ## Come calcola
 

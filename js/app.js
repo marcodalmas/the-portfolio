@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.1.9';
+const VERSION = '2.1.10';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -290,7 +290,7 @@ function recompute() {
 
 // ---------- Collegamento con The Ledger ----------
 // The Portfolio pubblica, cifrati nel proprio archivio, i dati che servono al bilancio di The Ledger:
-// - «feed:ledger»: dividendi e ritenute, vendite con plus/minusvalenza (LIFO), costi del broker, interessi, versamenti;
+// - «feed:ledger»: dividendi e ritenute, vendite con plus/minusvalenza (LIFO), imposte maturate, costi del broker, interessi, versamenti;
 // - «val:AAAA-MM-GG»: valore di mercato dei titoli, costo e liquidità sul conto, uno al giorno (solo con tutti i prezzi aggiornati).
 // The Ledger li legge e basta: qui non cambia nulla del funzionamento di The Portfolio.
 let feedTimer;
@@ -308,6 +308,26 @@ function ledgerFeed() {
   }
   for (const y of Object.keys(app.res.realized)) for (const x of app.res.realized[y].items) ev.push({ d: x.date, k: 'sale', isin: x.isin, n: x.name, qty: x.qty, pl: c2(x.pl) });
   if (app.state.cfg.includeAutofx === false) for (const t of app.state.tx.values()) if (t.autofx) ev.push({ d: t.date, k: 'fee', n: 'Costo del cambio (AutoFX)', amt: c2(-t.autofx) });
+  // Imposte italiane che maturano (regime dichiarativo, si pagano l'anno dopo): sulle plusvalenze, dopo le minusvalenze
+  // compensabili, vendita per vendita; sui dividendi con il metodo scelto in Impostazioni.
+  const today = M.today();
+  for (const [y, f] of Object.entries(app.res.fiscal)) {
+    const items = app.res.realized[y] ? [...app.res.realized[y].items].sort((a, b) => a.date.localeCompare(b.date)) : [];
+    let cum = 0, prev = 0, last = null;
+    for (const x of items) {
+      cum += x.pl;
+      const t = c2(Math.max(0, cum - f.poolBefore) * TAX);
+      if (t !== prev) ev.push({ d: x.date, k: 'tax', y: Number(y), t: 'plus', isin: x.isin, n: x.name, amt: c2(t - prev) });
+      prev = t; last = x.date;
+    }
+    const diff = c2(f.tax - prev); // risultato dell'anno corretto a mano
+    if (Math.abs(diff) >= 0.01) ev.push({ d: last || (y + '-12-31' < today ? y + '-12-31' : today), k: 'tax', y: Number(y), t: 'plus', n: 'Risultato dell\'anno corretto a mano', amt: diff });
+  }
+  for (const m of app.state.mv.values()) {
+    if (m.kind !== 'dividend') continue;
+    const x = divInfo(m), amt = c2(x.tax);
+    if (amt) ev.push({ d: x.d, k: 'tax', y: Number(x.d.slice(0, 4)), t: 'div', isin: m.isin, n: m.product, amt });
+  }
   ev.sort((a, b) => a.d.localeCompare(b.d) || a.k.localeCompare(b.k) || String(a.isin || '').localeCompare(String(b.isin || '')));
   return ev;
 }
@@ -341,7 +361,11 @@ function closingSnapshot() {
   const bal = {};
   for (const m of st.mv.values()) { if (m.kind === 'sweep' || !m.ccy || !m.amount || m.date > d) continue; bal[m.ccy] = (bal[m.ccy] || 0) + m.amount; }
   let cash = 0; for (const [c, v] of Object.entries(bal)) cash += v / rate(c);
-  return { d, sec: c2(sec), cost: c2(cost), cash: c2(Math.abs(cash) < 0.005 ? 0 : cash) };
+  // Imposta in più se quel giorno avessi venduto tutto: 26% del guadagno, dopo le minusvalenze compensabili.
+  const f = res.fiscal[d.slice(0, 4)] || { result: 0, poolBefore: res.minusTotal };
+  const taxable = (r) => Math.max(0, r - f.poolBefore);
+  const lat = Math.max(0, (taxable(f.result + sec - cost) - taxable(f.result)) * TAX);
+  return { d, sec: c2(sec), cost: c2(cost), cash: c2(Math.abs(cash) < 0.005 ? 0 : cash), lat: c2(lat) };
 }
 async function writeLedgerFeed() {
   if (!app.store.key || !app.res || !app.state) return;
