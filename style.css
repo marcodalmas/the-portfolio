@@ -371,8 +371,6 @@ details.rx .xb .kv { padding: 5px 0; }
 .wp { grid-column: 1 / -1; text-align: right; margin-top: -4px; }
 
 /* Big Investors */
-.bi-tabs { margin-top: 6px; }
-.bi-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: #4aa3ff; color: #fff; font-size: 11px; }
 .pad > .card + .card, .bi-new { margin-bottom: 10px; }
 .pad > section.card { margin-bottom: 10px; }
 .bi-p { margin: 0; font-size: 15px; line-height: 1.45; }
@@ -404,3 +402,11 @@ a.bi-inv:hover { background: #faf9f6; color: var(--ink); }
 .bi-h div { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; }
 .bi-h p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted2); }
 .bi-ok .btn + .btn { margin-top: 8px; }
+.nav-n { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--c-1); color: #fff; font-size: 10.5px; }
+.tabbar { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.tabbar a { position: relative; font-size: 10px; white-space: nowrap; letter-spacing: -.01em; }
+.tabbar .nav-n { position: absolute; top: 0; left: calc(50% + 6px); }
+.side .nav-n { margin-left: auto; }
+.bi-e { min-height: 28px; margin-left: 6px; }
+.bi-h .more { min-height: 34px; }
+.list .row .btn { flex: none; min-height: 40px; padding: 0 12px; font-size: 13px; }

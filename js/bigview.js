@@ -1,6 +1,6 @@
 // bigview.js — Big Investors: pagine, scaricamento dei depositi SEC e conferme.
 // I dati arrivano dalla funzione «big-investors» su Supabase e si salvano cifrati nell'archivio, come tutto il resto.
-import { PRESETS, build, moves, byPeriod, isTxForm, isStake, nextDue, splitsFor } from './investors.js';
+import { PRESETS, IDEAS, build, moves, byPeriod, isTxForm, isStake, nextDue, splitsFor } from './investors.js';
 
 const MAX_ROWS = 400; // oltre è un gestore indicizzato: migliaia di titoli, poco utile qui
 const FN_PATH = 'supabase/functions/big-investors/index.ts';
@@ -29,7 +29,7 @@ export function bigInvestors(X) {
     const splits = {}; for (const [k, v] of S().qpx) if (v.splits) splits[k] = v.splits;
     for (const [k, v] of Object.entries(inv.splits || {})) splits[k] = [...(splits[k] || []), ...v];
     const qavg = {}; for (const [k, v] of S().qpx) if (v.q) qavg[k] = v.q;
-    const B = build({ snaps: of('q13', cik), map: cmap(), events: of('iev', cik), qavg, splits, costs: inv.costs || {}, noSplit: inv.noSplit || {} });
+    const B = build({ snaps: of('q13', cik), map: cmap(), events: of('iev', cik), qavg, splits, manual: inv.manual || {}, anchors: inv.anchors || {}, noSplit: inv.noSplit || {} });
     cache.set(cik, B); return B;
   }
 
@@ -186,14 +186,26 @@ export function bigInvestors(X) {
   // Nelle tabelle il medio compare solo se copre almeno metà delle azioni: su poche azioni ingannerebbe.
   const avgT = (t) => (covOf(t) >= 0.5 ? avgOf(t) : null);
   const wt = (w) => (w > 0 && w < 0.0005 ? '<0,1%' : pct(w, 1, false));
-  const HOW = { reale: 'prezzo reale (Form 4)', misto: 'in parte reale (Form 4)', media: 'media del trimestre', estremi: 'media inizio-fine trimestre', fine: 'prezzo di fine trimestre' };
+  const HOW = { reale: 'prezzo reale (Form 4)', misto: 'in parte prezzo reale (Form 4)', media: 'media del trimestre', estremi: 'media inizio-fine trimestre', fine: 'prezzo di fine trimestre', mano: 'scritto da te', vicino: 'stimato dai Form 4 vicini' };
+  const $u = (v) => cur(v, 'USD');
+  // Il conto fatto per quella tranche, con i numeri.
+  function howTxt(c) {
+    const d = c.det; if (!d) return '';
+    const e = d.base === 'media' ? `prezzi del trimestre pesati per i volumi scambiati = ${$u(d.e)}` : d.base === 'estremi' ? `(${fmt(d.a)} inizio + ${fmt(d.b)} fine) ÷ 2 = ${$u(d.e)}` : `valore ÷ azioni nel 13F = ${$u(d.e)}`;
+    return d.rest <= c.d * 0.02 ? `media delle operazioni del Form 4, pesata per le azioni = ${$u(d.p4)}` : d.q4 ? `${sh(d.q4)} az. a ${$u(d.p4)} (Form 4), ${sh(d.rest)} az.: ${e}` : e;
+  }
+  // Da dove viene il prezzo medio complessivo: quota di azioni per metodo.
+  function mixTxt(t) {
+    const tot = now(t); if (!tot) return '';
+    const l = ['reale', 'vicino', 'media', 'estremi', 'fine', 'mano'].map((k) => [HOW[k], ((t.parts || {})[k] || 0) / tot]); l.push(['prezzo non noto, escluse dal calcolo', (t.unk || 0) / tot]);
+    return l.filter(([, v]) => v > 0.004).map(([k, v]) => `<div class="kv"><span>${k}</span><span>${pct(v, 0, false)}</span></div>`).join('');
+  }
   const KIND = { new: ['Nuovo', 'up'], up: ['Aumentato', 'up'], down: ['Ridotto', 'down'], out: ['Venduto', 'down'], conv: ['Convertito', ''] };
   function progHtml(cik) { const p = prog.get(cik); return p ? `<div class="bi-prog"><span>${esc(p.t)}${p.n ? ` · ${p.i} di ${p.n}` : '…'}</span>${p.n ? `<i><b style="width:${(p.i / p.n) * 100}%"></b></i>` : ''}</div>` : ''; }
   const held = (tk) => tk && app.res.positions.find((p) => p.ticker === tk);
   const current = (B) => { const l = [...B.titles.values()].filter((t) => now(t) > 0); const v = (t) => now(t) * (px(t) ?? t.px ?? 0); const tot = l.filter((t) => !t.opt).reduce((a, t) => a + v(t), 0); return { list: l.sort((a, b) => v(b) - v(a)), v, tot }; };
 
   // ---------- Elenco ----------
-  const tabs = (on) => `<div class="chips bi-tabs" role="navigation" aria-label="Opportunità e Big Investors"><a class="chip ${on === 'o' ? 'on' : ''}" href="#/opportunita">Opportunità</a><a class="chip ${on === 'b' ? 'on' : ''}" href="#/investitori">Big Investors${S().inp.size ? ` <b class="bi-n">${S().inp.size}</b>` : ''}</a></div>`;
   const setup = () => {
     if (!ready()) return `<section class="card stack"><div class="lbl">Prima di iniziare</div><p class="bi-p">Big Investors legge i depositi della SEC attraverso il tuo database Supabase. Attiva la sincronizzazione su questo dispositivo.</p><a class="btn block" href="#/altro/impostazioni">Apri le impostazioni</a></section>`;
     if (!noFn) return '';
@@ -218,8 +230,8 @@ export function bigInvestors(X) {
         ${n > 1 ? `<span class="l2">${[[['new'], 'nuov'], [['up'], 'aumentat'], [['down'], 'ridott'], [['out'], 'vendut']].map(([x, l]) => (k(x) ? `${k(x)} ${l}${k(x) === 1 ? 'o' : 'i'}` : '')).filter(Boolean).join(' · ') || 'nessun movimento'}</span>` : ''}
         ${news ? `<span class="bi-tag">${news} ${news === 1 ? 'documento nuovo' : 'documenti nuovi'}</span>` : ''}<span data-prog="${inv.cik}">${progHtml(inv.cik)}</span></a>`;
     }).join('');
-    const miss = PRESETS.filter((p) => !S().inv.has(p.cik));
-    return `<header class="hero"><div class="top"><span class="brand">Big Investors</span>${list.length ? `<button type="button" class="iconbtn" id="bi-ref" aria-label="Controlla i nuovi depositi">${ICON.refresh}</button>` : ''}</div>${tabs('b')}
+    const miss = PRESETS.filter((p) => !S().inv.has(p.cik)), ideas = IDEAS.filter((p) => !S().inv.has(p.cik));
+    return `<header class="hero"><div class="top"><span class="brand">Big Investors</span>${list.length ? `<button type="button" class="iconbtn" id="bi-ref" aria-label="Controlla i nuovi depositi">${ICON.refresh}</button>` : ''}</div>
       ${due && list.length ? `<div class="meta-line" style="margin-top:12px">Prossimo 13F: dati al ${qn(due.period)}, da depositare entro il ${dShort(due.due)}</div>` : ''}</header>
     <div class="pad wrap"><div class="cols"><section>${setup()}${errMsg && !noFn ? `<div class="err" role="alert" style="margin:0 4px 10px">${esc(errMsg)}</div>` : ''}${pendingCards()}
       ${list.length ? `<div class="card" style="padding:0">${rows}</div>` : `<div class="card"><p class="bi-p" style="margin:0">Segui i portafogli dei grandi investitori dai loro depositi alla SEC: posizioni, movimenti di ogni trimestre e una stima del prezzo medio d'acquisto.</p></div>`}
@@ -228,7 +240,8 @@ export function bigInvestors(X) {
       <form class="card stack" id="bi-search"><div class="lbl">Aggiungi un investitore</div>
         ${miss.length ? `<div class="chips">${miss.map((p) => `<button type="button" class="chip" data-preset="${p.cik}">+ ${esc(p.name)}</button>`).join('')}</div>` : ''}
         <label class="field">Nome del gestore, come registrato alla SEC<input class="small" name="q" autocomplete="off" value="${esc(found ? found.q : '')}"></label><button class="btn light block">Cerca</button>
-        <div id="bi-res">${found ? resHtml() : ''}</div></form></section></div></div>`;
+        <div id="bi-res">${found ? resHtml() : ''}</div></form>
+      ${ideas.length ? `<div class="card list" style="padding:0 14px"><div class="lbl" style="padding-top:12px">Altri value investor</div>${ideas.slice(0, app.biIdeas ? 99 : 5).map((p) => `<div class="row"><div class="w"><div class="t1">${esc(p.name)}</div><div class="t2">${esc(p.why)}</div></div><button type="button" class="btn light" data-preset="${p.cik}" aria-label="Aggiungi ${esc(p.name)}">Aggiungi</button></div>`).join('')}${ideas.length > 5 && !app.biIdeas ? '<button type="button" class="more" id="bi-ideas">Mostra tutti</button>' : ''}</div>` : ''}</section></div></div>`;
   }
   const resHtml = () => (found.items.length ? found.items.map((x, i) => `<div class="row bi-res"><div class="w"><div class="t1">${esc(x.name)}</div><div class="t2">${x.q13 ? `ultimo 13F al ${qn(x.q13)}` : ''}${x.q13 && x.np ? ' · ' : ''}${x.np ? `fondo, N-PORT al ${qn(x.np)}` : ''}</div></div>${x.q13 && !S().inv.has(x.cik) ? `<button type="button" class="btn light" data-add="${i}">Aggiungi</button>` : ''}</div>`).join('') : '<p class="note">Nessun gestore trovato con depositi 13F. Prova con il nome della società di gestione.</p>');
   function common(list) {
@@ -343,7 +356,7 @@ export function bigInvestors(X) {
     if (!s) return top + `<div class="pad wrap"><div class="card"><p class="bi-p" style="margin:0">Questo aggiornamento è già stato gestito.</p></div></div>`;
     const old = S().q13.get(id), base = data(inv.cik);
     const splits = {}; for (const [k, v] of S().qpx) if (v.splits) splits[k] = v.splits;
-    const B = build({ snaps: [...of('q13', inv.cik).filter((x) => x.period !== period), s], map: cmap(), events: of('iev', inv.cik), splits, costs: inv.costs || {}, noSplit: inv.noSplit || {} }), i = B.periods.indexOf(period);
+    const B = build({ snaps: [...of('q13', inv.cik).filter((x) => x.period !== period), s], map: cmap(), events: of('iev', inv.cik), splits, manual: inv.manual || {}, anchors: inv.anchors || {}, noSplit: inv.noSplit || {} }), i = B.periods.indexOf(period);
     let m = moves(B, i), what = 'Rispetto al trimestre precedente';
     if (old) { what = 'Cosa cambia con la rettifica'; const k = base.periods.indexOf(period), was = (key) => { const t = base.titles.get(key); return t && t.q[k] ? t.q[k].sh : 0; };
       m = [...B.titles.values()].filter((t) => t.q[i].sh !== was(t.key)).map((t) => ({ t, kind: !was(t.key) ? 'new' : t.q[i].sh ? (t.q[i].sh > was(t.key) ? 'up' : 'down') : 'out', c: { sh: t.q[i].sh, prev: was(t.key), pct: was(t.key) ? t.q[i].sh / was(t.key) - 1 : null, bp: null, imp: null } })); }
@@ -363,33 +376,38 @@ export function bigInvestors(X) {
     const hist = qq.slice().reverse().filter((c) => c.d || c.first || c.conv || c.split || c.convIn);
     const evs = of('iev', cik).filter((e) => e.sym && e.sym.split(/[\s,;]+/).some((s) => s.replace(/[/-]/, '.') === t.tk) || (e.cusip && cmap()[e.cusip] === t.tk && t.tk)).sort((x, y) => y.filed.localeCompare(x.filed));
     const others = invs().filter((i) => i.cik !== cik).map((i) => ({ i, t: data(i.cik).titles.get(key) })).filter((x) => x.t && now(x.t) > 0), me = held(t.tk), hint = t.q.find((c) => c.hint);
-    const unk = now(t) > 0 && cov < 0.98 && !t.opt, y = a != null && t.tk && M.getMetrics(t.tk);
+    const y = a != null && t.tk && M.getMetrics(t.tk);
     return `<header class="hero"><a class="back" href="#/investitori/${cik}">${ICON.back}${esc(inv.name)}</a><h1>${esc(label(t))}${t.tk ? ' · ' + esc(nm(t)) : ''}</h1>${p != null ? `<div class="big" style="font-size:32px;margin-top:8px">${cur(p, 'USD')}</div>` : ''}</header>
     <div class="pad wrap"><div class="cols"><section><section class="card">
       <div class="lbl">Posizione di ${esc(inv.name)}</div>
       <div class="kv"><span>Azioni</span><strong>${now(t) ? fmt(now(t), 0) : 'venduta'}</strong></div>
       <div class="kv"><span>Ultimo dato</span><strong>${t.live ? `Form 4, ${dShort(t.live.d)}` : `13F, ${qn(B.periods[B.periods.length - 1])}`}</strong></div>
       ${t.w ? `<div class="kv"><span>Peso al ${qn(B.periods[B.periods.length - 1])}</span><strong>${pct(t.w, 2, false)}</strong></div>` : ''}
-      ${t.opt || !now(t) ? '' : `<div class="kv"><span>Prezzo medio d'acquisto (stima)</span><strong>${a != null ? cur(a, 'USD') : 'non noto'}</strong></div>
-      ${a != null ? `<div class="kv"><span>${cov < 0.5 ? 'Prezzo di oggi su questa media' : 'Prezzo di oggi sul medio'}</span><strong class="${clsP(g)}">${sp(g)}</strong></div><div class="kv"><span>Azioni su cui si basa la stima</span><strong>${pct(cov, 0, false)}</strong></div>${y && y.divYield && p ? `<div class="kv"><span>Dividendo sul prezzo medio</span><strong>${pct((y.divYield * p) / a, 2, false)}</strong></div>` : ''}` : ''}`}
+      ${t.opt || !now(t) ? '' : `<div class="kv"><span>Prezzo medio d'acquisto (stima)</span><span><strong>${a != null ? cur(a, 'USD') : 'non noto'}</strong> <button type="button" class="more bi-e" id="bi-avg">Modifica</button></span></div>
+      ${(inv.anchors || {})[key] ? `<div class="note" style="margin:0 0 4px">Fissato da te a ${cur(inv.anchors[key].v, 'USD')} il ${dShort(inv.anchors[key].on)}. I nuovi acquisti lo aggiornano.</div>` : ''}
+      ${a != null ? `<div class="kv"><span>${cov < 0.5 ? 'Prezzo di oggi su questa media' : 'Prezzo di oggi sul medio'}</span><strong class="${clsP(g)}">${sp(g)}</strong></div>${y && y.divYield && p ? `<div class="kv"><span>Dividendo sul prezzo medio</span><strong>${pct((y.divYield * p) / a, 2, false)}</strong></div>` : ''}` : ''}`}
+      ${!t.opt && now(t) ? `<div class="lbl" style="margin-top:14px">Metodo, per quota di azioni</div>${mixTxt(t)}` : ''}
       ${me ? `<a class="btn light block" href="#/t/${encodeURIComponent(me.isin)}" style="margin-top:10px">Apri la tua posizione (${fmt(me.qty, 0)} azioni)</a>` : ''}
       ${t.tk && !t.opt && now(t) ? (S().opp.has(t.tk) ? `<a class="btn light block" href="#/opportunita/${encodeURIComponent(t.tk)}" style="margin-top:8px">Apri in Opportunità</a>` : '<button type="button" class="btn light block" id="bi-follow" style="margin-top:8px">Segui in Opportunità</button>') : ''}
       </section>
       ${hint ? `<section class="card stack bi-warn"><div class="lbl">Possibile frazionamento</div><p class="bi-p">Nel ${qs(hint.period)} il prezzo e le azioni si sono mossi come in un frazionamento ${splitTxt(hint.hint)}. È corretto?</p><div class="bi-2"><button type="button" class="btn" data-split="${hint.period}|${hint.hint}">Sì, correggi</button><button type="button" class="btn light" data-nosplit="${hint.period}">No</button></div></section>` : ''}
       <section class="card"><div class="lbl">Azioni per trimestre</div>${barChart({ labels: lab, series: [{ name: 'Azioni', values: vals, color: '#1f78c8' }], width: cw(window.innerWidth >= 900 ? 2 / 3 : 1), height: 180, label: `Azioni di ${label(t)} per trimestre`, yfmt: (v) => (v >= 1e6 ? fmt(v / 1e6, 0) + 'M' : v >= 1e3 ? fmt(v / 1e3, 0) + 'k' : fmt(v, 0)), capfmt: (i) => `<strong>${lab[i]}</strong> · ${fmt(vals[i], 0)} azioni` })}</section>
       <section class="card"><div class="trend-h"><div class="lbl">Acquisti e vendite</div><button type="button" class="more" id="bi-how">Come si calcola</button></div>
-      ${t.live ? `<div class="bi-h"><div><strong>Dopo il ${qn(B.periods[B.periods.length - 1])}</strong><span class="${clsP(t.live.pct)}">${sp(t.live.pct)}</span></div><p>${sh(t.live.from)} → ${sh(t.live.sh)}${t.live.bp ? ` · acquisti a ${cur(t.live.bp, 'USD')}, prezzo reale (Form 4)` : ''}${t.live.avg != null ? ` · nuovo medio <b>${cur(t.live.avg, 'USD')}</b>` : ''}</p></div>` : ''}
+      ${t.live ? `<div class="bi-h"><div><strong>Dopo il ${qn(B.periods[B.periods.length - 1])}</strong><span class="${clsP(t.live.pct)}">${sp(t.live.pct)}</span></div><p>${sh(t.live.from)} → ${sh(t.live.sh)}${t.live.bp ? ` · ${sh(t.live.bs)} comprate a <b>${cur(t.live.bp, 'USD')}</b>, ${HOW[t.live.how]}` : ''}${t.live.bp && t.live.sh - t.live.from - t.live.bs > 1 ? ` · altre ${sh(t.live.sh - t.live.from - t.live.bs)} senza prezzo dichiarato, stimate allo stesso prezzo` : ''}${t.live.avg != null ? ` · nuovo medio <b>${cur(t.live.avg, 'USD')}</b>` : ''}</p>${t.live.auto ? '<button type="button" class="more" data-tr="L">Modifica il prezzo</button>' : ''}</div>` : ''}
       ${hist.map((c) => `<div class="bi-h"><div><strong>${qs(c.period)}</strong><span class="${clsP(c.d)}">${c.conv ? 'convertito in ' + esc(c.conv) : c.first ? 'già in portafoglio' : !c.prev ? 'nuovo' : !c.sh ? 'venduto' : c.d ? sp(c.pct) : ''}</span></div>
-        <p>${c.first ? `${sh(c.sh)} azioni nel primo trimestre disponibile` : c.prev && c.sh && c.d ? `${sh(c.prev)} → ${sh(c.sh)}` : c.sh ? `${sh(c.sh)} azioni` : `da ${sh(c.prev)}`}${c.split ? ` · frazionamento ${splitTxt(c.split)}` : ''}${c.convIn ? ` · ${sh(c.convIn)} ricevute in cambio` : ''}${c.bp ? ` · a ${cur(c.bp, 'USD')}, ${HOW[c.how]}` : ''}${c.d > 0 && c.avg != null ? ` · medio <b>${cur(c.avg, 'USD')}</b>` : ''}</p></div>`).join('')}</section></section>
+        <p>${c.first ? `${sh(c.sh)} azioni nel primo trimestre disponibile` : c.prev && c.sh && c.d ? `${sh(c.prev)} → ${sh(c.sh)}` : c.sh ? `${sh(c.sh)} azioni` : `da ${sh(c.prev)}`}${c.split ? ` · frazionamento ${splitTxt(c.split)}` : ''}${c.convIn ? ` · ${sh(c.convIn)} ricevute in cambio` : ''}${c.d > 0 && c.avg != null ? ` · nuovo medio <b>${cur(c.avg, 'USD')}</b>` : ''}</p>${c.bp ? `<p>Prezzo <b>${cur(c.bp, 'USD')}</b>, ${HOW[c.how]}${c.how === 'mano' ? (c.auto ? `. Calcolato: ${cur(c.auto, 'USD')}` : '') : `<br><span class="muted">${howTxt(c)}</span>`}</p>` : ''}${!t.opt && (c.d > 0 || c.first) ? `<button type="button" class="more" data-tr="${c.period}">${c.bp ? 'Modifica il prezzo' : 'Scrivi il prezzo medio di allora'}</button>` : ''}</div>`).join('')}</section></section>
     <section class="stack" style="margin-top:12px">
-      ${unk ? `<form class="card stack" id="bi-cost"><div class="lbl">Prezzo d'acquisto iniziale</div><p class="note" style="margin:0">Una parte delle azioni era già in portafoglio al ${qn(B.periods[0])}. Se conosci il prezzo medio di allora, per esempio dalle lettere agli azionisti, scrivilo qui: entra nel calcolo.</p><label class="field">Prezzo medio al ${qn(B.periods[0])} ($)<input class="small" name="c" inputmode="decimal"></label><button class="btn light block">Salva</button></form>` : ''}
-      ${(inv.costs || {})[key] ? `<div class="card"><div class="kv"><span>Prezzo iniziale scritto da te</span><span>${cur(inv.costs[key], 'USD')} <button type="button" class="more" id="bi-uncost">Togli</button></span></div></div>` : ''}
       ${others.length ? `<div class="card"><div class="lbl">Lo hanno anche</div>${others.map(({ i, t: o }) => `<div class="kv"><a href="#/investitori/${i.cik}/${encodeURIComponent(key)}">${esc(i.name)}</a><strong>${wt(o.w)}</strong></div>`).join('')}</div>` : ''}
       ${evs.length ? `<div class="card list"><div class="lbl">Documenti SEC</div>${evs.slice(0, 15).map((e) => evRow(cik, e)).join('')}</div>` : ''}</section></div></div>`;
   }
-  const HOWTO = `<h2>Come si stima il prezzo medio</h2><p>Il 13F dice quante azioni ha l'investitore a fine trimestre, non quanto le ha pagate. Per ogni trimestre in cui le azioni aumentano, l'app usa il dato migliore che trova:</p>
-    <p><strong>1. Prezzo reale</strong>: dai Form 4, che chi supera il 10% di una società deposita entro due giorni lavorativi da ogni operazione.</p><p><strong>2. Media del trimestre</strong>: la media dei prezzi settimanali. Arriva un po' alla volta, perché il servizio gratuito ha un limite giornaliero.</p><p><strong>3. Media tra inizio e fine trimestre</strong>, o il solo prezzo di fine trimestre per i titoli nuovi.</p>
-    <p>A ogni acquisto il medio si ricalcola in proporzione alle azioni. Le vendite non lo cambiano. I frazionamenti sono corretti.</p><p>Per le azioni comprate prima dei dati disponibili il prezzo non si può stimare: puoi scriverlo a mano nella pagina del titolo.</p>`;
+  const HOWTO = `<h2>Come si calcola il prezzo medio</h2>
+    <p><strong>Nuovo medio</strong> = (medio precedente × azioni già possedute + prezzo × azioni comprate) ÷ azioni totali. Le vendite non lo cambiano, i frazionamenti sono corretti.</p>
+    <p>Il 13F non dice a quanto si è comprato. Per ogni acquisto l'app usa il dato migliore che trova, e lo scrive accanto:</p>
+    <p><strong>1. Prezzo reale</strong>. Media dei prezzi dei Form 4, pesata per le azioni di ogni operazione.</p>
+    <p><strong>2. Media del trimestre</strong>. Per ogni settimana si prende (massimo + minimo + chiusura) ÷ 3, poi si fa la media pesata per i volumi scambiati. Arriva un po' alla volta, perché il servizio gratuito ha un limite giornaliero.</p>
+    <p><strong>3. Media inizio-fine trimestre</strong>. (Prezzo di fine trimestre precedente + prezzo di fine trimestre) ÷ 2. I due prezzi vengono dal 13F: valore ÷ azioni.</p>
+    <p><strong>4. Prezzo di fine trimestre</strong>. Solo per i titoli nuovi, finché non arriva la media del trimestre.</p>
+    <p>Le azioni comprate prima dei dati disponibili restano fuori dal calcolo finché non scrivi tu il prezzo. Puoi correggere ogni acquisto e anche il medio complessivo.</p>`;
 
   // ---------- Azioni ----------
   async function add(o) {
@@ -418,7 +436,8 @@ export function bigInvestors(X) {
       // Safari vuole la copia legata al tocco: si passa la promessa, non il testo già scaricato.
       if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': t.then((x) => new Blob([x], { type: 'text/plain' })) })]); else await navigator.clipboard.writeText(await t);
       toast('Codice copiato'); } catch { toast('Copia non riuscita: il codice è nel repository, in ' + FN_PATH, 6000); } });
-    each('[data-preset]', (b) => add(PRESETS.find((p) => p.cik === b.dataset.preset)));
+    each('[data-preset]', (b) => add([...PRESETS, ...IDEAS].find((p) => p.cik === b.dataset.preset)));
+    on('#bi-ideas', 'onclick', () => { app.biIdeas = true; keep(); });
     const search = (form, out, draw) => { on(form, 'onsubmit', async (e) => { e.preventDefault(); const q = String(new FormData(e.target).get('q') || '').trim(); if (!q) return; $(out).innerHTML = '<p class="note">Cerco…</p>';
       try { draw(q, (await call({ a: 'search', q })).items); } catch (er) { if (noFn) keep(); else $(out).innerHTML = `<div class="err">${esc(er.message)}</div>`; } }); };
     const wireAdd = () => each('[data-add]', (b) => add(found.items[Number(b.dataset.add)]));
@@ -430,8 +449,19 @@ export function bigInvestors(X) {
       const t = B.titles.get(key); if (!t) return; if (t.tk) prices([t.tk]);
       on('#bi-follow', 'onclick', async () => { const a = avgOf(t), i = t.q.findIndex((c) => c.d > 0), c = i > 0 ? t.q[i] : null; const o = { ticker: t.tk, name: nm(t), fund: inv.name, entry: a != null ? Math.round(a * 100) / 100 : null, quarter: c ? 'Q' + Math.ceil(Number(c.period.slice(5, 7)) / 3) : '', year: c ? Number(c.period.slice(0, 4)) : null, fundShares: now(t), budget: false };
         await app.store.put('opp:' + t.tk, o); S().opp.set(t.tk, o); syncSoon(); toast(`${t.tk} aggiunto alle Opportunità`); keep(); });
-      on('#bi-cost', 'onsubmit', async (e) => { e.preventDefault(); const c = X.parseNum(new FormData(e.target).get('c')); if (!(c > 0)) return toast('Scrivi un prezzo valido'); await saveInv(cik, { costs: { ...(inv.costs || {}), [key]: c } }); document.activeElement.blur(); keep(); });
-      on('#bi-uncost', 'onclick', async () => { const c = { ...inv.costs }; delete c[key]; await saveInv(cik, { costs: c }); keep(); });
+      const edit = (title, note, val, had, save) => {
+        X.openSheet(`<h2>${title}</h2><p>${note}</p><form class="stack" id="bi-ed"><label class="field">Prezzo in dollari<input name="p" inputmode="decimal" value="${val != null ? fmt(val).replace(/\./g, '') : ''}" required></label><button class="btn block">Salva</button>${had ? '<button type="button" class="btn light block" id="bi-auto2">Torna al prezzo calcolato</button>' : ''}<div class="err" id="bi-eer" role="alert"></div></form>`);
+        const close = async (v) => { await save(v); $('#sheet').remove(); toast(v ? 'Prezzo salvato' : 'Prezzo calcolato ripristinato'); keep(); };
+        $('#bi-ed').onsubmit = (e) => { e.preventDefault(); const v = X.parseNum(new FormData(e.target).get('p')); if (!(v > 0)) { $('#bi-eer').textContent = 'Scrivi un prezzo maggiore di zero.'; return; } close(v); };
+        on('#bi-auto2', 'onclick', () => close(null));
+      };
+      each('[data-tr]', (b) => {
+        const last = B.periods[B.periods.length - 1], live = b.dataset.tr === 'L', id = live ? 'L' + last : b.dataset.tr, man = (inv.manual || {})[key] || {}, c = live ? null : t.q.find((x) => x.period === id);
+        const auto = live ? t.live.auto : c.auto, val = live ? t.live.bp : c.bp;
+        edit(live ? `Acquisti dopo il ${qn(last)}` : c.first ? `Azioni già in portafoglio al ${qn(id)}` : `Acquisti del ${qs(id)}`, auto ? `Prezzo calcolato: ${$u(auto)}. Se ne scrivi un altro, il medio e tutti quelli successivi si ricalcolano.` : 'Per queste azioni il prezzo non è noto. Se lo scrivi, entrano nel calcolo del medio.', val, id in man, async (v) => { const m = { ...man }; if (v) m[id] = v; else delete m[id]; await saveInv(cik, { manual: { ...(S().inv.get(cik).manual || {}), [key]: m } }); });
+      });
+      on('#bi-avg', 'onclick', () => { const an = (inv.anchors || {})[key], d = t.live ? t.live.d : B.periods[B.periods.length - 1];
+        edit('Prezzo medio complessivo', `Sostituisce il medio calcolato su tutte le ${sh(now(t))} azioni possedute al ${dShort(d)}. I prossimi acquisti lo aggiorneranno con la media ponderata.`, avgOf(t), !!an, async (v) => { const a = { ...(S().inv.get(cik).anchors || {}) }; if (v) a[key] = { v, d, s: now(t), on: M.today() }; else delete a[key]; await saveInv(cik, { anchors: a }); }); });
       each('[data-split]', async (b) => { const [p, k] = b.dataset.split.split('|'); await saveInv(cik, { splits: { ...(inv.splits || {}), [t.tk]: [...((inv.splits || {})[t.tk] || []), [p, Number(k)]] } }); keep(); });
       each('[data-nosplit]', async (b) => { await saveInv(cik, { noSplit: { ...(inv.noSplit || {}), [key]: [...((inv.noSplit || {})[key] || []), b.dataset.nosplit] } }); keep(); });
       return;
@@ -458,5 +488,5 @@ export function bigInvestors(X) {
     on('#bi-yes', 'onclick', async () => { await put('q13', pid, s); await del('inp', pid); toast('Trimestre aggiunto'); location.hash = `#/investitori/${cik}?v=movimenti&q=${s.period}`; });
     on('#bi-no', 'onclick', async () => { await saveInv(cik, { skip: [...(inv.skip || []), ...s.accs] }); await del('inp', pid); location.hash = '#/investitori'; X.undoToast('Aggiornamento scartato', async () => { await saveInv(cik, { skip: (S().inv.get(cik).skip || []).filter((a) => !s.accs.includes(a)) }); await put('inp', pid, s); keep(); }); });
   }
-  return { tabs, tick, reset: () => cache.clear(), view: (parts, P) => (parts[2] ? viewTitle(parts[1], decodeURIComponent(parts[2])) : parts[1] ? viewInv(parts[1], P) : viewList()), wire: (parts, P) => wire(parts[1], parts[2] ? decodeURIComponent(parts[2]) : null, P) };
+  return { tick, reset: () => cache.clear(), view: (parts, P) => (parts[2] ? viewTitle(parts[1], decodeURIComponent(parts[2])) : parts[1] ? viewInv(parts[1], P) : viewList()), wire: (parts, P) => wire(parts[1], parts[2] ? decodeURIComponent(parts[2]) : null, P) };
 }

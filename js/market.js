@@ -267,11 +267,12 @@ export async function updateHistory(held, past, onProgress) {
 // ---------- Big Investors: prezzo medio per trimestre e frazionamenti ----------
 // Usa solo le richieste che avanzano dopo gli aggiornamenti del tuo portafoglio.
 const qEnd = (d) => { const y = d.slice(0, 4), m = Number(d.slice(5, 7)); return m <= 3 ? `${y}-03-31` : m <= 6 ? `${y}-06-30` : m <= 9 ? `${y}-09-30` : `${y}-12-31`; };
+// Media ponderata per i volumi: ogni settimana conta quanto è stata scambiata; il prezzo della settimana è (massimo + minimo + chiusura) / 3.
 export async function quarterAverages(sym) {
   const j = await av('TIME_SERIES_WEEKLY', sym).catch(() => null);
   if (!j) return null;
   const acc = {};
-  for (const [d, v] of Object.entries(j['Weekly Time Series'] || {})) { if (d < '2013-04-01') continue; const c = n(v['4. close']); if (c == null) continue; const a = (acc[qEnd(d)] ||= [0, 0]); a[0] += c; a[1]++; }
+  for (const [d, v] of Object.entries(j['Weekly Time Series'] || {})) { if (d < '2013-04-01') continue; const c = n(v['4. close']), h = n(v['2. high']), l = n(v['3. low']), w = n(v['5. volume']); if (c == null || !(w > 0)) continue; const a = (acc[qEnd(d)] ||= [0, 0]); a[0] += (((h ?? c) + (l ?? c) + c) / 3) * w; a[1] += w; }
   const out = {}; for (const [k, [s, m]] of Object.entries(acc)) out[k] = Math.round((s / m) * 1e4) / 1e4;
   return out;
 }

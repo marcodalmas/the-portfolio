@@ -64,6 +64,7 @@ const ICON = {
   moves: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 7h13M7 7l3-3M7 7l3 3M17 17H4M17 17l-3-3M17 17l-3 3"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>',
   opp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>',
+  big: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-5 9 5H3zM5 9v8M10 9v8M14 9v8M19 9v8M3 20h18"/></svg>',
   trash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   info: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
   expand: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>',
@@ -481,9 +482,9 @@ function syncSoon() {
 }
 
 // ---------- Struttura ----------
-const NAV = [['#/', 'Portafoglio', 'chart'], ['#/opportunita', 'Opportunità', 'opp'], ['#/dividendi', 'Dividendi', 'div'], ['#/movimenti', 'Movimenti', 'moves'], ['#/altro', 'Altro', 'more']];
+const NAV = [['#/', 'Portafoglio', 'chart'], ['#/opportunita', 'Opportunità', 'opp'], ['#/investitori', 'Big Investors', 'big'], ['#/dividendi', 'Dividendi', 'div'], ['#/movimenti', 'Movimenti', 'moves'], ['#/altro', 'Altro', 'more']];
 function shell(active, content) {
-  const nav = (cl) => NAV.map(([h, l, i]) => `<a href="${h}" class="${active === h ? 'on' : ''}"${active === h ? ' aria-current="page"' : ''}>${ICON[i]}${l}</a>`).join('');
+  const nav = (cl) => NAV.map(([h, l, i]) => `<a href="${h}" class="${active === h ? 'on' : ''}"${active === h ? ' aria-current="page"' : ''}>${ICON[i]}${l}${i === 'big' && app.state.inp.size ? `<b class="nav-n" aria-label="${app.state.inp.size} da confermare">${app.state.inp.size}</b>` : ''}</a>`).join('');
   return `<div class="shell">
   <aside class="side"><span class="brand">The Portfolio</span><nav aria-label="Sezioni">${nav()}</nav>
   <div class="foot" id="sidefoot"></div></aside>
@@ -525,7 +526,7 @@ function render() {
   if (!parts.length) html = viewPortfolio();
   else if (parts[0] === 't') html = viewTitle(decodeURIComponent(parts[1]));
   else if (parts[0] === 'opportunita') { active = '#/opportunita'; html = parts[1] === 'pesi' ? viewWeights() : parts[1] ? viewOppDetail(decodeURIComponent(parts[1])) : viewOpps(params.get('f') || 'tutte', params.get('o') || 'sconto'); }
-  else if (parts[0] === 'investitori') { active = '#/opportunita'; html = BI.view(parts, params); }
+  else if (parts[0] === 'investitori') { active = '#/investitori'; html = BI.view(parts, params); }
   else if (parts[0] === 'dividendi') { active = '#/dividendi'; html = viewDividends(params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'y' + thisYear()), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
   else if (parts[0] === 'movimenti') { active = '#/movimenti'; html = viewMoves(params.get('f') || 'tutti', params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'tutto'), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
   else if (parts[0] === 'grafici') { active = '#/altro'; html = parts[1] ? viewCbEdit(decodeURIComponent(parts[1])) : viewCharts(); }
@@ -1130,7 +1131,6 @@ function viewMore(sub) {
   return `<header class="hero"><div class="top"><span class="brand">Altro</span>${eyeBtn()}</div></header>
   <div class="pad wrap" style="max-width:760px"><div class="card list" style="padding:0 14px">
     <a href="#/altro/importa"><div class="w"><div class="t1">Importa ed esporta</div><div class="t2">Transazioni ed estratto conto DEGIRO, lista delle opportunità (anche in uscita) · ${esc(lastImportText())}</div></div><span aria-hidden="true">›</span></a>
-    <a href="#/investitori"><div class="w"><div class="t1">Big Investors</div><div class="t2">Portafogli dei grandi investitori dai depositi SEC${app.state.inp.size ? ' · ' + app.state.inp.size + ' da confermare' : ''}</div></div><span aria-hidden="true">›</span></a>
     <a href="#/grafici"><div class="w"><div class="t1">Grafici</div><div class="t2">Costruisci i tuoi grafici su portafoglio e singoli titoli${app.state.chart.size ? ' · ' + app.state.chart.size + ' salvati' : ''}</div></div><span aria-hidden="true">›</span></a>
     <a href="#/altro/fisco"><div class="w"><div class="t1">Fisco e minus</div><div class="t2">Risultato per anno, minus con scadenza, imposte stimate</div></div><span aria-hidden="true">›</span></a>
     <a href="#/altro/costi"><div class="w"><div class="t1">Costi del broker</div><div class="t2">Commissioni, cambio automatico, canoni</div></div><span aria-hidden="true">›</span></a>
@@ -1983,7 +1983,7 @@ function wireWeights() {
 }
 function viewOpps(f, order) {
   const list = [...app.state.opp.values()].map((o) => ({ o, c: oppCalc(o) }));
-  const head = `<header class="hero"><div class="top"><span class="brand">Opportunità</span>${eyeBtn()}</div>${BI.tabs('o')}`;
+  const head = `<header class="hero"><div class="top"><span class="brand">Opportunità</span>${eyeBtn()}</div>`;
   if (!list.length) return head + `</header><div class="pad wrap" style="max-width:760px"><div class="card stack"><p style="margin:0;font-size:15px;line-height:1.45">Qui segui i titoli comprati dai grandi fondi e quanto il prezzo è lontano dal loro ingresso. Per caricare la tua lista, importa il file <strong>opportunita.json</strong> da Altro → Importa, oppure aggiungi un titolo a mano.</p>
     <a class="btn block" href="#/altro/importa">Importa la lista</a><a class="btn light block" href="#/opportunita/nuovo">Aggiungi un titolo</a></div></div>`;
   const under = list.filter((x) => x.c.disc != null && x.c.disc > 0).length;

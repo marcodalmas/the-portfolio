@@ -12,6 +12,23 @@ export const PRESETS = [
     ] },
   { cik: '1720792', name: 'Sequoia (Ruane Cunniff)', fund: { cik: '89043', name: 'Sequoia Fund' }, extra: [] },
 ];
+// Altri value investor con pochi titoli e ricambio basso. CIK verificati: tutti hanno depositato il 13F al 30.09.2026.
+export const IDEAS = [
+  { cik: '1709323', name: 'Himalaya Capital (Li Lu)', why: 'Pochissimi titoli, tenuti a lungo' },
+  { cik: '1061768', name: 'Baupost (Seth Klarman)', why: 'Forte attenzione al margine di sicurezza' },
+  { cik: '1112520', name: 'Akre Capital', why: 'Società di qualità, tenute per anni' },
+  { cik: '860643', name: 'Gardner Russo & Quinn (Tom Russo)', why: 'Grandi marchi, orizzonte lungo' },
+  { cik: '1641864', name: 'Giverny Capital (François Rochon)', why: 'Qualità a prezzi ragionevoli' },
+  { cik: '1549575', name: 'Dalal Street (Mohnish Pabrai)', why: 'Pochi titoli; quelli fuori dagli USA non si vedono' },
+  { cik: '1631664', name: 'Punch Card (Norbert Lou)', why: 'Portafoglio concentratissimo' },
+  { cik: '1358706', name: 'Abrams Capital (David Abrams)', why: 'Pochi titoli, scuola Klarman' },
+  { cik: '1569205', name: 'Fundsmith (Terry Smith)', why: 'Qualità, poche operazioni' },
+  { cik: '915191', name: 'Fairfax (Prem Watsa)', why: 'Assicuratore come Berkshire, contrarian' },
+  { cik: '1489933', name: 'Greenlight (David Einhorn)', why: 'Value attivo, con ricambio più alto' },
+  { cik: '1096343', name: 'Markel (Tom Gayner)', why: 'Simile a Berkshire, ma con molti titoli' },
+  { cik: '732905', name: 'Tweedy, Browne', why: 'Value classico; molto fuori dagli USA' },
+  { cik: '1115373', name: 'Semper Augustus (Chris Bloomstran)', why: 'Value di lungo periodo' },
+];
 
 // Frazionamenti noti (data, azioni nuove per ogni vecchia). Gli altri si verificano su Alpha Vantage.
 const SPLITS = {
@@ -62,9 +79,11 @@ export function splitHint(sh0, px0, sh1, px1) {
 /**
  * Ricostruisce la storia di un investitore.
  * snaps: [{ period, rows:[{c,n,k,s,v,t}] }]; map: cusip → ticker; events: Form 3/4/5 e 13D/13G già letti;
- * qavg: ticker → { trimestre: prezzo medio }; splits: ticker → [[data, rapporto]]; costs: titolo → prezzo iniziale scritto a mano.
+ * qavg: ticker → { trimestre: prezzo medio }; splits: ticker → [[data, rapporto]]; manual: titolo → { trimestre: prezzo } scritti a mano;
+ * anchors: titolo → { v, d, s }, prezzo medio complessivo fissato a mano alla data d su s azioni.
+ * Il medio è sempre la media ponderata per le azioni: (medio × azioni + prezzo × azioni comprate) / azioni totali.
  */
-export function build({ snaps, map = {}, events = [], qavg = {}, splits = {}, costs = {}, noSplit = {} }) {
+export function build({ snaps, map = {}, events = [], qavg = {}, splits = {}, manual = {}, anchors = {}, noSplit = {} }) {
   snaps = [...snaps].sort((a, b) => a.period.localeCompare(b.period));
   const T = new Map();
   const get = (key, r, tk) => { let t = T.get(key); if (!t) T.set(key, t = { key, tk, name: r.n, cls: r.k, opt: r.t || '', q: [] }); t.name = r.n; t.cls = r.k; return t; };
@@ -90,61 +109,78 @@ export function build({ snaps, map = {}, events = [], qavg = {}, splits = {}, co
   const from = new Set(MERGERS.map((m) => m.from));
   for (const t of [...T.values()].sort((a, b) => from.has(b.tk) - from.has(a.tk))) {
     const sp = splitsFor(t.tk, splits); const f4 = (buys.get(t.key) || []).sort((a, b) => a.d.localeCompare(b.d));
-    let avg = null, est = 0, unk = 0, real = 0; // est: azioni con costo stimato o reale; unk: possedute da prima dei dati
+    let avg = null, est = 0, unk = 0, parts = {}; // est: azioni con un prezzo; unk: possedute da prima dei dati; parts: azioni per metodo
+    const man = manual[t.key] || {}, anc = anchors[t.key];
+    const scale = (k) => { est *= k; unk *= k; for (const m in parts) parts[m] *= k; };
+    const buy = (q, price, how) => { if (!(q > 0)) return; avg = ((avg || 0) * est + price * q) / (est + q); est += q; parts[how] = (parts[how] || 0) + q; };
+    // Medio complessivo fissato a mano: vale dalla sua data, poi gli acquisti successivi lo aggiornano come sempre.
+    const anchor = (c, p0, period, inQ) => {
+      if (!anc || !c.sh || anc.d > period || (p0 && anc.d <= p0)) return;
+      const f = factor(sp, anc.d, period), s = Math.min(anc.s * f, c.sh), more = c.sh - s, later = inQ.filter((x) => x.d > anc.d), n4 = later.reduce((a, x) => a + x.s, 0);
+      avg = anc.v / f; est = s; unk = 0; parts = { mano: s }; c.anc = true;
+      if (more > 0.5) buy(more, n4 ? later.reduce((a, x) => a + x.s * x.p, 0) / n4 : c.bp || c.px, n4 ? 'reale' : c.how === 'misto' ? 'estremi' : c.how || 'fine');
+    };
     t.q = Array.from({ length: n }, (_, i) => t.q[i] || { sh: 0, val: 0 });
     t.q.forEach((c, i) => {
       const period = snaps[i].period, p = i ? t.q[i - 1] : null, p0 = i ? snaps[i - 1].period : null;
       c.period = period; c.px = c.sh ? c.val / c.sh : null; c.w = total[period] ? c.val / total[period] : 0;
       if (t.opt) { c.prev = p ? p.sh : 0; c.d = c.sh - c.prev; return; }
       if (!i) { // primo trimestre disponibile: il prezzo pagato non è noto, salvo indicazione a mano
-        if (c.sh && costs[t.key]) { avg = Number(costs[t.key]); est = c.sh; } else unk = c.sh;
-        c.first = true; c.prev = c.sh; c.d = 0; c.avg = avg; return;
+        if (c.sh && man[period]) { buy(c.sh, man[period], 'mano'); c.bp = man[period]; c.how = 'mano'; } else unk = c.sh;
+        c.first = true; c.prev = c.sh; c.d = 0; anchor(c, null, period, []); c.avg = avg; c.cov = c.sh ? est / c.sh : 0; return;
       }
       const f = factor(sp, p0, period); if (f !== 1) c.split = f;
-      let prev = p.sh * f; est *= f; unk *= f; real *= f; if (avg != null) avg /= f;
+      let prev = p.sh * f; scale(f); if (avg != null) avg /= f;
       for (const m of MERGERS) if (m.d > p0 && m.d <= period) {
         if (m.from === t.tk && p.sh) c.conv = m.to;
-        if (m.to === t.tk) { const o = T.get(m.from); const x = o ? ((o.q[i - 1] || {}).sh || 0) * m.r : 0; if (x) { prev += x; const z = o.end || { est: 0, unk: x / m.r, avg: null, real: 0 };
-          const e2 = z.est * m.r; if (e2) { avg = ((avg || 0) * est + (z.avg / m.r) * e2) / (est + e2); est += e2; real += z.real * m.r; } unk += z.unk * m.r; c.convIn = (c.convIn || 0) + x; } }
+        if (m.to === t.tk) { const o = T.get(m.from); const x = o ? ((o.q[i - 1] || {}).sh || 0) * m.r : 0; if (x) { prev += x; const z = o.end || { est: 0, unk: x / m.r, avg: null, parts: {} };
+          const e2 = z.est * m.r; if (e2) { avg = ((avg || 0) * est + (z.avg / m.r) * e2) / (est + e2); est += e2; for (const h in z.parts) parts[h] = (parts[h] || 0) + z.parts[h] * m.r; } unk += z.unk * m.r; c.convIn = (c.convIn || 0) + x; } }
       }
       c.prev = prev; c.d = c.conv ? 0 : c.sh - prev; if (Math.abs(c.d) < Math.max(1, prev * 1e-7)) c.d = 0;
       c.pct = prev ? c.d / prev : c.sh ? null : 0;
       if (f === 1 && !(noSplit[t.key] || []).includes(period)) { const k = splitHint(p.sh, p.px, c.sh, c.px); if (k) { c.hint = k; hints.push({ key: t.key, tk: t.tk, period, from: p0, k }); } }
+      const inQ = f4.filter((x) => x.code === 'P' && x.d > p0 && x.d <= period && x.p > 0);
       if (c.d > 0) {
-        const inQ = f4.filter((x) => x.code === 'P' && x.d > p0 && x.d <= period && x.p > 0);
         const adj = (x) => factor(sp, x.d, period);
         const q4 = Math.min(c.d, inQ.reduce((a, x) => a + x.s * adj(x), 0));
-        const v4 = inQ.reduce((a, x) => a + x.s * x.p, 0), s4 = inQ.reduce((a, x) => a + x.s * adj(x), 0), p4 = s4 ? v4 / s4 : 0;
+        const v4 = inQ.reduce((a, x) => a + x.s * x.p, 0), s4 = inQ.reduce((a, x) => a + x.s * adj(x), 0), p4 = s4 ? man['L' + p0] || v4 / s4 : 0;
         const rest = c.d - q4;
         const qa = f === 1 && t.tk && qavg[t.tk] ? qavg[t.tk][period] : null;
         const e = qa || (p.px ? (p.px / f + c.px) / 2 : c.px);
-        c.bp = (q4 * p4 + rest * e) / c.d; c.how = rest <= c.d * 0.02 ? 'reale' : q4 ? 'misto' : qa ? 'media' : p.px ? 'estremi' : 'fine';
-        avg = ((avg || 0) * est + c.bp * c.d) / (est + c.d); est += c.d; real += q4;
+        const base = qa ? 'media' : p.px ? 'estremi' : 'fine', all4 = rest <= c.d * 0.02;
+        c.auto = (q4 * p4 + rest * e) / c.d; c.det = { q4, p4, rest, e, base, a: p.px ? p.px / f : null, b: c.px };
+        if (man[period]) { c.bp = man[period]; c.how = 'mano'; buy(c.d, c.bp, 'mano'); }
+        else { c.bp = c.auto; c.how = all4 ? 'reale' : q4 ? 'misto' : base; buy(all4 ? c.d : q4, all4 ? c.bp : p4, 'reale'); if (!all4) buy(rest, e, base); }
       } else if (c.d < 0 || c.conv) {
-        if (c.conv) t.end = { est, unk, avg, real };
-        const k = prev ? c.sh / prev : 0; est *= k; unk *= k; real *= k;
+        if (c.conv) t.end = { est, unk, avg, parts: { ...parts } };
+        scale(prev ? c.sh / prev : 0);
       }
-      if (!c.sh) { avg = null; est = unk = real = 0; }
+      anchor(c, p0, period, inQ);
+      if (!c.sh) { avg = null; est = unk = 0; parts = {}; }
       c.avg = est ? avg : null; c.cov = c.sh ? est / c.sh : 0;
       // Effetto sul portafoglio: quanto è costata (o ha reso) l'operazione rispetto al portafoglio di partenza.
       const price = c.bp || (p.px ? (c.px ? (p.px / f + c.px) / 2 : p.px / f) : c.px);
       c.imp = total[p0] ? (c.d * (price || 0)) / total[p0] : null;
     });
     const l = t.q[n - 1], end = n ? snaps[n - 1].period : '';
-    Object.assign(t, { sh: l.sh, val: l.val, px: l.px, w: l.w, avg: l.avg ?? null, cov: l.cov || 0, real: l.sh ? real / l.sh : 0, needQ: t.q.filter((c) => c.how === 'estremi' || c.how === 'fine').length });
+    Object.assign(t, { sh: l.sh, val: l.val, px: l.px, w: l.w, avg: l.avg ?? null, cov: l.cov || 0, parts: { ...parts }, unk, needQ: t.q.filter((c) => c.how === 'estremi' || c.how === 'fine').length });
     // Dopo l'ultimo trimestre: operazioni dei Form 4 già depositati.
     if (!t.opt && n) {
       const post = f4.filter((x) => x.d > end); const f = factor(sp, end, '9999');
-      if (f !== 1 && l.sh) { t.sh *= f; if (t.avg) t.avg /= f; t.px /= f; est *= f; unk *= f; }
+      if (f !== 1 && l.sh) { t.sh *= f; if (t.avg) t.avg /= f; t.px /= f; scale(f); }
+      const al = anc && anc.d > end && l.sh ? anc : null;
+      if (al && !post.length) { t.avg = al.v; t.cov = 1; t.parts = { mano: t.sh }; t.unk = 0; }
       if (post.length) {
         const net = post.reduce((a, x) => a + (x.code === 'P' ? x.s : -x.s), 0), lastTx = post[post.length - 1];
         const calc = t.sh + net, after = lastTx.after;
         const sh = after && calc > 0 && Math.abs(after / calc - 1) < 0.5 ? after : Math.max(0, calc);
-        const b = post.filter((x) => x.code === 'P' && x.p > 0), bs = b.reduce((a, x) => a + x.s, 0), bp = bs ? b.reduce((a, x) => a + x.s * x.p, 0) / bs : null;
+        const b = post.filter((x) => x.code === 'P' && x.p > 0), bs = b.reduce((a, x) => a + x.s, 0), auto = bs ? b.reduce((a, x) => a + x.s * x.p, 0) / bs : null, bp = auto && (man['L' + end] || auto);
         const up = Math.max(bs, sh - t.sh);
-        t.live = { sh, d: lastTx.d, from: t.sh, pct: t.sh ? sh / t.sh - 1 : null, bp, bs, gap: Math.max(0, sh - t.sh - net), avg: t.avg };
-        if (bp && up > 0) t.live.avg = ((t.avg || 0) * est + bp * up) / (est + up);
-        t.live.cov = bp ? Math.min(1, (est + up) / (est + unk + up)) : t.cov;
+        t.live = { sh, d: lastTx.d, from: t.sh, pct: t.sh ? sh / t.sh - 1 : null, bp, bs, auto, how: man['L' + end] ? 'mano' : 'reale' };
+        const tot0 = est + unk;
+        if (al) { const s = Math.min(al.s, sh), n = b.filter((x) => x.d > al.d), ns = n.reduce((a, x) => a + x.s, 0); avg = al.v; est = s; unk = 0; parts = { mano: s }; if (sh - s > 0.5) buy(sh - s, ns ? n.reduce((a, x) => a + x.s * x.p, 0) / ns : bp || t.px, 'reale'); }
+        else { if (bp && up > 0) { const r4 = Math.min(bs, up); buy(r4, bp, t.live.how); buy(up - r4, bp, 'vicino'); } const all = est + unk || 1; if (sh < all) scale(sh / all); else if (!bp && tot0 && sh > all) unk += sh - all; }
+        t.live.avg = est ? avg : null; t.live.cov = sh ? Math.min(1, est / sh) : 0; t.parts = { ...parts }; t.unk = unk;
       }
     }
   }

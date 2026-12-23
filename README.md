@@ -37,7 +37,7 @@ Gli aggiornamenti successivi sono semplici: scarichi di nuovo i due CSV (anche s
 
 ## Big Investors
 
-In Opportunità → Big Investors segui i portafogli dei grandi investitori dai loro depositi alla SEC.
+Nella sezione Big Investors segui i portafogli dei grandi investitori dai loro depositi alla SEC.
 
 **Installazione (una volta sola).** Su Supabase, nel progetto di The Ledger: Edge Functions → Deploy a new function → Via Editor → nome **big-investors** → incolla il contenuto di `supabase/functions/big-investors/index.ts` → Deploy. La funzione legge solo archivi pubblici (SEC EDGAR e OpenFIGI), non tocca le tabelle e risponde solo a chi ha fatto l'accesso.
 
@@ -49,7 +49,7 @@ In Opportunità → Big Investors segui i portafogli dei grandi investitori dai 
 - **N-PORT**: portafoglio completo di un fondo americano, compresi i titoli fuori dagli USA.
 - **10-K, 10-Q, 8-K, N-CSR**: elencati con il collegamento all'originale.
 
-**Prezzo medio d'acquisto.** È una stima, perché il 13F non dice quanto è stato pagato. Per ogni acquisto si usa, nell'ordine: il prezzo dei Form 4; la media settimanale del trimestre; la media tra inizio e fine trimestre; il prezzo di fine trimestre. Le vendite non cambiano il medio, i frazionamenti sono corretti. Per le azioni comprate prima dei dati disponibili il prezzo iniziale si può scrivere a mano.
+**Prezzo medio d'acquisto.** È sempre la media ponderata per le azioni: (medio × azioni possedute + prezzo × azioni comprate) ÷ azioni totali. Il 13F non dice a quanto si è comprato, quindi per ogni acquisto si usa, nell'ordine: il prezzo dei Form 4; la media del trimestre pesata per i volumi; la media tra inizio e fine trimestre; per i titoli nuovi, il prezzo di fine trimestre. Il metodo è scritto accanto a ogni acquisto. Si possono modificare a mano il prezzo di ogni acquisto e il medio complessivo.
 
 **Nuovi 13F**: su conferma (predefinito) o in automatico, da scegliere per ogni investitore in Opzioni. Il controllo avviene all'apertura dell'app.
 
