@@ -303,10 +303,17 @@ export function bigInvestors(X) {
     const w = inv.name.toLowerCase().split(/[\s(]/)[0];
     return [...S().opp.values()].filter((o) => (o.fund || '').toLowerCase().includes(w)).map((o) => ({ o, t: B.titles.get(o.ticker) })).filter(({ o, t }) => t && now(t) > 0 && Math.abs(now(t) - (o.fundShares || 0)) > 0.5);
   }
+  // Due casi diversi: azioni cambiate rispetto a quelle in lista, oppure mai inserite nella scheda.
   function oppCard(inv, B) {
     const l = oppDiff(inv, B); if (!l.length) return '';
-    return `<section class="card stack" style="margin-top:14px"><div class="ct">Le tue Opportunità</div><p class="bi-p">Per ${l.length} ${l.length === 1 ? 'titolo' : 'titoli'} le azioni del fondo sono cambiate:</p>${l.map(({ o, t }) => `<div class="kv"><span>${esc(o.ticker)}</span><span>${o.fundShares ? sh(o.fundShares) : '—'} → <strong>${sh(now(t))}</strong></span></div>`).join('')}
-      <button type="button" class="btn light block" id="bi-opp">Aggiorna le Opportunità</button><p class="note">Cambia anche il peso del fondo nel budget. I prezzi d'ingresso restano i tuoi.</p></section>`;
+    const ch = l.filter(({ o }) => o.fundShares > 0), miss = l.filter(({ o }) => !(o.fundShares > 0)), bud = l.filter(({ o }) => o.budget).map(({ o }) => esc(o.ticker));
+    const row = ({ o, t }, sub, val, small) => `<div class="row"><div class="w"><div class="t1">${esc(o.ticker)} <span class="muted">${esc(o.name || nm(t))}</span></div>${sub ? `<div class="t2">${sub}</div>` : ''}</div><div class="amt">${val}${small ? `<small>${small}</small>` : ''}</div></div>`;
+    const block = (h, p, rows) => `<div class="bi-opp"><h3>${h}</h3><p>${p}</p><div class="list">${rows}</div></div>`;
+    const note = bud.length ? `Nel budget viene ricalcolato il peso del fondo, perché ${bud.length === 1 ? 'ne fa parte' : 'ne fanno parte'} ${bud.join(', ')}. I pesi che hai fissato tu non cambiano.` : 'Il budget non cambia, perché nessuno di questi titoli ne fa parte.';
+    return `<section class="card stack" style="margin-top:14px"><div class="ct">Le tue Opportunità<small>Quante azioni possiede ${esc(inv.name)}, secondo gli ultimi documenti</small></div>
+      ${ch.length ? block('Sono cambiate', 'Rispetto al numero scritto nella tua lista.', ch.map((x) => row(x, `prima ${sh(x.o.fundShares)}, ora ${sh(now(x.t))}`, sp(now(x.t) / x.o.fundShares - 1, Math.abs(now(x.t) / x.o.fundShares - 1) < 0.001 ? 2 : 1), 'azioni')).join('')) : ''}
+      ${miss.length ? block('Mancano nella tua lista', 'Non avevi ancora scritto quante azioni ha il fondo.', miss.map((x) => row(x, '', sh(now(x.t)), 'azioni')).join('')) : ''}
+      <button type="button" class="btn light block" id="bi-opp">Copia questi numeri nelle Opportunità</button><p class="note">${note} I prezzi d'ingresso restano i tuoi.</p></section>`;
   }
   function moveRow(inv, { t, c, kind }) {
     const [l, k] = KIND[kind];

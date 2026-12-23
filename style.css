@@ -364,3 +364,4 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 @media (max-width: 374px) { .tr.pos { grid-template-columns: 60px 1fr 1fr 1fr; } .tr.pos > :nth-child(2) { display: none; } }
 @media (max-width: 359px) { .hero .big { font-size: 48px; } .stats .v { font-size: 14.5px; } .tr { gap: 6px; } .tr .a { font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.bi-opp h3 { margin: 6px 0 2px; font-size: 16px; font-weight: 700; } .bi-opp .t1 .muted { font-weight: 400; } .bi-opp p { margin: 0 0 4px; font-size: 14px; color: var(--muted); }
