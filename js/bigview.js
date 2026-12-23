@@ -375,7 +375,7 @@ export function bigInvestors(X) {
     let m = moves(B, i), what = 'Rispetto al trimestre precedente';
     if (old) { what = 'Cosa cambia con la rettifica'; const k = base.periods.indexOf(period), was = (key) => { const t = base.titles.get(key); return t && t.q[k] ? t.q[k].sh : 0; };
       m = [...B.titles.values()].filter((t) => t.q[i].sh !== was(t.key)).map((t) => ({ t, kind: !was(t.key) ? 'new' : t.q[i].sh ? (t.q[i].sh > was(t.key) ? 'up' : 'down') : 'out', c: { sh: t.q[i].sh, prev: was(t.key), pct: was(t.key) ? t.q[i].sh / was(t.key) - 1 : null, bp: null, imp: null } })); }
-    return top + `<div class="pad wrap" style="max-width:760px"><div class="card bi-ok"><button type="button" class="btn block" id="bi-yes">Conferma e aggiorna</button><button type="button" class="btn light block" id="bi-no">Scarta</button></div>
+    return top + `<div class="pad wrap narrow"><div class="card bi-ok"><button type="button" class="btn block" id="bi-yes">Conferma e aggiorna</button><button type="button" class="btn light block" id="bi-no">Scarta</button></div>
       <div class="sechead" style="margin-top:16px"><h2 class="sec">${what}</h2></div><div class="card">${m.map((x) => moveRow(inv, x)).join('') || '<p class="note" style="padding:12px 14px">Nessuna differenza nelle azioni.</p>'}</div>
       <p class="note" style="">Totale dichiarato ${big(B.total[period])}. <a href="${url(inv.cik, s.accs[0])}" target="_blank" rel="noopener">Documento originale</a></p></div>`;
   }

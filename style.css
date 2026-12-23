@@ -37,7 +37,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .shell { min-height: 100vh; }
 .side { display: none; }
 .main { padding-bottom: calc(104px + var(--safe-b)); }
-.wrap { max-width: 1120px; margin: 0 auto; }
+/* Testata e contenuto hanno la stessa larghezza, margini compresi: i bordi coincidono su ogni schermo. */
+.wrap { max-width: calc(1120px + 2 * var(--gut)); margin: 0 auto; }
+.narrow > *, .hero:has(+ .narrow) > * { max-width: 760px; }
 .pad { padding: 22px var(--gut) 0; }
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: #fff; border-top: 1px solid var(--line);
   display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 0 4px calc(6px + var(--safe-b)); }
@@ -360,7 +362,7 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
   .main { flex: 1; min-width: 0; padding-bottom: 60px; } .tabbar { display: none; }
   .hero { padding-top: max(26px, var(--top)); } .hero .big { font-size: 80px; } .hero h1 { font-size: 46px; } .brand { font-size: 42px; }
   .mast { grid-template-columns: 1fr auto auto; } .mast .brand { display: none; } .mast .brand-wide { display: block; font-size: 15px; color: var(--muted2); } .mast .iconbtn { margin: 0 !important; } .mast .iconbtn:first-child { order: 2; } .mast .iconbtn:last-child { order: 3; }
-  .dateline span:first-child { display: none; } .dateline { justify-content: flex-end; }
+  /* Ora e cambio sono già nella colonna a sinistra: qui basta la data. */ .dateline { display: none; } .mast { border-bottom: 1px solid var(--ink); padding-bottom: 8px; margin-bottom: 24px; }
   .hero .stats { max-width: 760px; } .stats > div { padding: 0 20px; } .stats .v { font-size: 21px; }
   .pad { padding-top: 30px; } .wide { display: initial; }
   .tr { grid-template-columns: 1.3fr .95fr .95fr 1.15fr 1fr .9fr 1fr .85fr; gap: 14px; }

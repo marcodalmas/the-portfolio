@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.1.7';
+const VERSION = '2.1.8';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -1128,13 +1128,13 @@ function viewMoves(f, p, da, a, tk) {
   return `<header class="hero"><div class="top"><span class="brand">Movimenti</span>${eyeBtn()}</div>
   ${filterBar('#/movimenti', { f, p, da, a, t: tk }, { years, tickers, types: fs })}
   </header>
-  <div class="pad wrap" style="max-width:760px">${summary}${html || '<div class="card">Nessun movimento in questo periodo.</div>'}</div>`;
+  <div class="pad wrap narrow">${summary}${html || '<div class="card">Nessun movimento in questo periodo.</div>'}</div>`;
 }
 
 // ---------- Altro ----------
 function viewMore(sub) {
   const back = `<a class="back" href="#/altro">${ICON.back}Altro</a>`;
-  if (sub === 'importa') return `<header class="hero">${back}<h1>Importa ed esporta</h1></header><div class="pad wrap" style="max-width:760px"><div class="card stack">
+  if (sub === 'importa') return `<header class="hero">${back}<h1>Importa ed esporta</h1></header><div class="pad wrap narrow"><div class="card stack">
     <p style="margin:0;font-size:15px;line-height:1.45">Dalla piattaforma web di DEGIRO, sezione <strong>Attività</strong>, scarica in formato <strong>CSV</strong> le <strong>Transazioni</strong> e l'<strong>Estratto conto</strong>. Puoi caricare anche file che si sovrappongono: i movimenti già presenti vengono saltati.</p>
     <div class="drop" id="drop"><p>Trascina qui i due file CSV (o il file delle opportunità), oppure</p><label class="btn">Scegli i file<input type="file" id="files" multiple></label></div>
     <div id="imp-out">${app.importMsg || ''}</div></div>
@@ -1146,7 +1146,7 @@ function viewMore(sub) {
   if (sub === 'impostazioni') return viewSettings(back);
   const k = M.keys();
   return `<header class="hero"><div class="top"><span class="brand">Altro</span>${eyeBtn()}</div></header>
-  <div class="pad wrap" style="max-width:760px"><div class="card list">
+  <div class="pad wrap narrow"><div class="card list">
     <a href="#/altro/importa"><div class="w"><div class="t1">Importa ed esporta</div><div class="t2">Transazioni ed estratto conto DEGIRO, lista delle opportunità (anche in uscita) · ${esc(lastImportText())}</div></div><span aria-hidden="true">›</span></a>
     <a href="#/grafici"><div class="w"><div class="t1">Grafici</div><div class="t2">Costruisci i tuoi grafici su portafoglio e singoli titoli${app.state.chart.size ? ' · ' + app.state.chart.size + ' salvati' : ''}</div></div><span aria-hidden="true">›</span></a>
     <a href="#/altro/fisco"><div class="w"><div class="t1">Fisco e minus</div><div class="t2">Risultato per anno, minus con scadenza, imposte stimate</div></div><span aria-hidden="true">›</span></a>
@@ -1171,7 +1171,7 @@ function viewCosts(back) {
   const tot = ys.reduce((a, y) => ({ fees: a.fees + c[y].fees, autofx: a.autofx + c[y].autofx + (dfx[y] || 0), connection: a.connection + c[y].connection }), { fees: 0, autofx: 0, connection: 0 });
   return `<header class="hero">${back}<h1>Costi del broker</h1>
   <div class="stats"><div><div class="lbl">Totale</div><div class="v">${eur(tot.fees + tot.autofx + tot.connection)}</div></div><div><div class="lbl">Commissioni</div><div class="v">${eur(tot.fees)}</div></div><div><div class="lbl">Cambio AutoFX</div><div class="v">${eur(tot.autofx)}</div></div></div></header>
-  <div class="pad wrap" style="max-width:760px">${ys.map((y) => { const x = c[y]; const t = x.fees + x.autofx + x.connection + (dfx[y] || 0); return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="ct">${y}</div><strong class="n">${eur(t)}</strong></div>
+  <div class="pad wrap narrow">${ys.map((y) => { const x = c[y]; const t = x.fees + x.autofx + x.connection + (dfx[y] || 0); return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="ct">${y}</div><strong class="n">${eur(t)}</strong></div>
   <div class="kv"><span>Commissioni su ${x.trades} operazioni</span><span>${eur(x.fees)}</span></div><div class="kv"><span>Cambio valuta automatico (0,25%)</span><span>${eur(x.autofx)}</span></div>${dfx[y] ? `<div class="kv"><span>Cambio sui dividendi</span><span>${eur(dfx[y])}</span></div>` : ''}<div class="kv"><span>Canoni di connessione alle borse</span><span>${eur(x.connection)}</span></div></div>`; }).join('')}
   <p class="note" style="">Le commissioni d'acquisto e di vendita entrano nel calcolo delle plusvalenze, e così il cambio automatico se l'opzione in Impostazioni è attiva. Il cambio sui dividendi e i canoni di connessione no: le tasse sui dividendi si calcolano sul lordo, senza dedurre costi.${app.res.promo ? ` Hai ricevuto ${eur(app.res.promo)} di promozioni DEGIRO.` : ''}</p></div>`;
 }
@@ -1181,7 +1181,7 @@ function viewTax(back) {
   const mode = app.state.cfg.taxMode || 'netto';
   return `<header class="hero">${back}<h1>Fisco e minus</h1>
   <div class="stats"><div><div class="lbl">Minus da usare</div><div class="v">${eur(app.res.minusTotal)}</div></div><div><div class="lbl">Realizzato ${thisYear()}</div><div class="v ${cls((f[thisYear()] || {}).result)}">${eur((f[thisYear()] || {}).result || 0, 2, { signed: true })}</div></div><div><div class="lbl">Imposte ${thisYear()}</div><div class="v">${eur(((f[thisYear()] || {}).tax || 0) + ((app.res.div[thisYear()] || { tax: {} }).tax[mode] || 0))}</div></div></div></header>
-  <div class="pad wrap" style="max-width:760px">
+  <div class="pad wrap narrow">
   <div class="card"><div class="ct">Minus da riportare</div>${app.res.minus.map((p) => `<div class="kv"><span>Dal ${p.year} · utilizzabile fino al 31/12/${p.expires}</span><strong class="down">${eur(p.left)}</strong></div>`).join('') || '<p class="note">Nessuna.</p>'}</div>
   ${ys.map((y) => { const x = f[y]; const d = app.res.div[y]; return `<div class="card"><div class="ct">${y}</div>
     <div class="kv"><span>Plus/minus calcolate (LIFO, cambi BCE)</span><span class="${cls(x.computed)}">${eur(x.computed, 2, { signed: true })}</span></div>
@@ -1194,7 +1194,7 @@ function viewTax(back) {
 
 function viewSettings(back) {
   const k = M.keys(); const s = app.sync.cfg; const mode = app.state.cfg.taxMode || 'netto';
-  return `<header class="hero">${back}<h1>Impostazioni</h1></header><div class="pad wrap" style="max-width:760px">
+  return `<header class="hero">${back}<h1>Impostazioni</h1></header><div class="pad wrap narrow">
   <form class="card stack" id="f-keys"><div class="ct">Dati di mercato</div>
     <p class="note" style="margin:0">Le chiavi sono gratuite. Si salvano cifrate nel tuo archivio: con la sincronizzazione attiva arrivano anche sugli altri dispositivi.</p>
     <label class="field">Chiave Finnhub (prezzi) · finnhub.io → Get free API key<input class="small" name="finnhub" value="${esc(k.finnhub)}" autocomplete="off"></label>
@@ -1827,7 +1827,7 @@ function viewCbEdit(id) {
   const chip = (attr, k, l, on) => `<button type="button" class="chip ${on ? 'on' : ''}" ${attr}="${esc(k)}" aria-pressed="${on}">${esc(l)}</button>`;
   const autoG = cbGroup({ ...s, g: 'auto' }, m, ...(() => { const pts = history().points; return pts.length ? cbRange(s, pts[0].d) : [M.today(), M.today()]; })());
   return `<header class="hero"><a class="back" href="#/grafici">${ICON.back}Grafici</a><h1>${id === 'nuovo' ? 'Nuovo grafico' : 'Modifica grafico'}</h1></header>
-  <div class="pad wrap" style="max-width:760px">
+  <div class="pad wrap narrow">
   <div class="card cb-prev"><div class="trend-h"><div class="t1 cb-t">${esc(s.name || cbAutoName(s))}</div><button type="button" class="iconbtn sm" data-expand="cb" data-arg="__draft" aria-label="Ingrandisci">${ICON.expand}</button></div>${cbChart(s, cw(), 170)}</div>
   <div class="card cb-form">
     <label class="cb-l">Dati<select id="cb-m">${opt}</select></label>
@@ -1964,13 +1964,13 @@ const pTxt = (w) => fmt(w * 100, 1).replace(/,0$/, '');
 function viewWeights() {
   const list = budgetItems(), tot = app.state.cfg.budget || 0;
   const head = `<header class="hero"><a class="back" href="#/opportunita">${ICON.back}Opportunità</a><h1>Pesi del budget</h1></header>`;
-  if (!list.length) return head + '<div class="pad wrap" style="max-width:760px"><div class="card"><p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p></div></div>';
+  if (!list.length) return head + '<div class="pad wrap narrow"><div class="card"><p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p></div></div>';
   if (!app.wDraft) app.wDraft = Object.fromEntries(Object.entries(budgetPins() || {}).filter(([k]) => list.some((x) => x.tk === k)));
   const sh = budgetShares(list, null);
   list.sort((a, b) => b.bets - a.bets);
-  return head + `<div class="pad wrap" style="max-width:760px">
+  return head + `<div class="pad wrap narrow">
     <div class="card wtot"><div><div class="ct">Totale</div><div class="wsum" id="w-sum" role="status"></div></div><button type="button" class="btn" id="w-save">Salva</button></div>
-    <p class="note" style="margin:0 4px 10px">Scrivi il peso che vuoi: quel titolo resta fissato e gli altri si dividono il resto in proporzione al fondo.</p>
+    <p class="note" style="margin:0 0 10px">Scrivi il peso che vuoi: quel titolo resta fissato e gli altri si dividono il resto in proporzione al fondo.</p>
     <div class="card">${list.map(({ tk, c }) => { const f = sh.by.get(tk).fund; return `<div class="wr" data-w="${esc(tk)}">
       <div class="wl"><strong>${esc(tk)}</strong> <span>${esc(c.name)}</span></div>
       <div class="wc"><button type="button" data-step="-1" aria-label="Riduci ${esc(tk)} di un punto">−</button><label><input inputmode="decimal" autocomplete="off" aria-label="Peso di ${esc(tk)} in percentuale"><span>%</span></label><button type="button" data-step="1" aria-label="Aumenta ${esc(tk)} di un punto">+</button></div>
@@ -2013,7 +2013,7 @@ function wireWeights() {
 function viewOpps(f, order) {
   const list = [...app.state.opp.values()].map((o) => ({ o, c: oppCalc(o) }));
   const head = `<header class="hero"><div class="top"><span class="brand">Opportunità</span>${eyeBtn()}</div>`;
-  if (!list.length) return head + `</header><div class="pad wrap" style="max-width:760px"><div class="card stack"><p style="margin:0;font-size:15px;line-height:1.45">Qui segui i titoli comprati dai grandi fondi e quanto il prezzo è lontano dal loro ingresso. Per caricare la tua lista, importa il file <strong>opportunita.json</strong> da Altro → Importa, oppure aggiungi un titolo a mano.</p>
+  if (!list.length) return head + `</header><div class="pad wrap narrow"><div class="card stack"><p style="margin:0;font-size:15px;line-height:1.45">Qui segui i titoli comprati dai grandi fondi e quanto il prezzo è lontano dal loro ingresso. Per caricare la tua lista, importa il file <strong>opportunita.json</strong> da Altro → Importa, oppure aggiungi un titolo a mano.</p>
     <a class="btn block" href="#/altro/importa">Importa la lista</a><a class="btn light block" href="#/opportunita/nuovo">Aggiungi un titolo</a></div></div>`;
   const under = list.filter((x) => x.c.disc != null && x.c.disc > 0).length;
   const br = budgetRows(); const tot = app.state.cfg.budget || 0; const inv = br.reduce((a, x) => a + x.c.invested, 0);
@@ -2040,7 +2040,7 @@ function viewOpps(f, order) {
     </div>${availableLine(false)}</header>
   <div class="pad wrap"><div class="cols rev">
   <section class="side-col"><div class="card" style="margin-bottom:14px">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div class="ct" style="display:flex;align-items:center;gap:2px">Budget <button type="button" class="iconbtn sm" data-info="budget" aria-label="Come si divide il budget">${ICON.info}</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:4px 10px;flex-wrap:wrap"><div class="ct" style="display:flex;align-items:center;gap:2px">Budget <button type="button" class="iconbtn sm" data-info="budget" aria-label="Come si divide il budget">${ICON.info}</button></div>
     <label class="n" style="font-size:13.5px;color:var(--muted);display:flex;align-items:center;gap:6px">Totale € <input id="budget" inputmode="decimal" value="${tot ? fmt(tot, 0) : ''}" aria-label="Budget totale in euro" style="width:96px;height:34px;text-align:right;border:1px solid var(--edge);border-radius:4px;padding:0 8px;font-family:var(--sans)"></label></div>
     ${br.length ? pairedBars(br.map((x) => ({ label: x.o.ticker, a: x.planned, b: x.c.invested, aText: eur(x.planned, 0), bText: eur(x.c.invested, 0), ref: x.fundPlanned, refText: `fondo ${pTxt(x.fund)}%`, pctText: pTxt(x.share) + '%', note: Math.abs(x.delta) > 0.5 ? eur(-x.delta, 0, { signed: true }) : '0 €', href: '#/opportunita/' + encodeURIComponent(x.o.ticker) })), { aName: 'Previsto', bName: 'Investito', refName: budgetPins() ? 'Peso del fondo' : '' }) + `<a class="btn light block" href="#/opportunita/pesi" style="margin-top:14px">${ICON.edit}Modifica pesi</a>` : '<p class="note">Nessun titolo nel budget: aprine uno e spunta "Nel budget".</p>'}
   </div></section>
@@ -2102,7 +2102,7 @@ function viewOppDetail(tk) {
     ${isNew ? '' : '<button type="button" class="btn light block" id="opp-del">Togli dalla lista</button>'}
     <div class="err" id="opp-err"></div>
   </form>`;
-  return head + `<div class="pad wrap" style="max-width:760px">${vals}${form}</div>`;
+  return head + `<div class="pad wrap narrow">${vals}${form}</div>`;
 }
 function wireOpps(tk) {
   const ed = $('#opp-edit'); if (ed) ed.onclick = () => { app.oppEdit = !app.oppEdit; app._keepScroll = true; render(); };
