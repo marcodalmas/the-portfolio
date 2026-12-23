@@ -107,6 +107,7 @@ form .cards2, form.cards2 { gap: 12px 14px; }
 .stack > * + * { margin-top: 12px; }
 .pad p { text-wrap: pretty; }
 .fig { font-family: var(--serif); font-variant-numeric: lining-nums; font-size: 32px; font-weight: 500; letter-spacing: -.025em; line-height: 1.1; }
+.vsb { margin: 8px 0 0; font-size: 15px; line-height: 1.4; color: var(--muted2); } .vsb strong { font-weight: 600; color: var(--ink); } .vsb .up { color: var(--up); } .vsb .down { color: var(--down); }
 .fig small { font-family: var(--sans); font-size: 16px; font-weight: 600; letter-spacing: 0; }
 .kv { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line2); font-size: 15px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .kv:last-child { border-bottom: 0; }

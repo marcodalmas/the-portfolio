@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.1.5';
+const VERSION = '2.1.6';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -1410,14 +1410,14 @@ function trendBlock() {
       <span style="white-space:nowrap"><button type="button" class="iconbtn sm" data-info="andamento" aria-label="Come leggere questi numeri">${ICON.info}</button><button type="button" class="iconbtn sm" data-expand="trend" aria-label="Ingrandisci il grafico">${ICON.expand}</button></span></div>
     ${ret ? `<div class="fig ${cls(ret.gain)}" style="margin-top:12px">${eur(ret.gain, 0, { signed: true })} <small>${pct(ret.pct, 1)}</small></div>
     <div class="csub">${key === 'Tutto' ? 'Guadagno dall\'inizio' : 'Guadagno nel periodo'}, al netto dei versamenti</div>` : ''}
+    ${bench ? `<p class="vsb">${Math.abs(diff) < 0.5 ? "<strong>In linea con l'S&amp;P 500</strong>" : `<strong class="${cls(diff)}">${eur(Math.abs(diff), 0)} ${diff > 0 ? 'più' : 'meno'} dell'S&amp;P 500</strong>`}, con gli stessi versamenti</p>` : ''}
     ${trendChart(T, cw(), window.innerWidth < 900 ? 250 : 340)}
     ${periodChips(key)}
     <div class="tiles">
       ${irr != null ? tile('IRR annuo', pct(irr, 1), 'sui tuoi versamenti', cls(irr)) : ''}
+      ${benchIrr != null ? tile('S&amp;P 500 annuo', pct(benchIrr, 1), irr == null ? 'stessi versamenti' : Math.abs(irr - benchIrr) < 0.0005 ? 'come te' : `${fmt(Math.abs(irr - benchIrr) * 100, 1)} punti ${irr > benchIrr ? 'meno' : 'più'} di te`) : ''}
       ${tw && tw.annual != null ? tile('TWR annuo', pct(tw.annual, 1) + (missing > 0 ? '*' : ''), 'delle tue scelte', cls(tw.annual)) : ''}
-      ${bench ? tile('vs S&P 500', eur(diff, 0, { signed: true }), benchIrr != null && irr != null ? `${(irr - benchIrr >= 0 ? '+' : '−') + fmt(Math.abs(irr - benchIrr) * 100, 1)} punti l'anno` : '', cls(diff)) : ''}
     </div>
-    ${bench ? `<p class="n" style="font-size:15px;line-height:1.5;margin:14px 0 0">Con gli stessi versamenti nell'S&P 500 avresti <strong>${eur(benchEnd, 0)}</strong>${benchIrr != null ? ` (${pct(benchIrr, 1)} annuo)` : ''}.</p>` : ''}
     ${missing > 0 || T.spanDays < 365 ? `<p class="note">${missing > 0 ? `* Storico prezzi ${T.st.have}/${T.st.total}: in completamento.` : ''}${T.spanDays < 365 ? ' Periodo sotto l\'anno: tassi annui indicativi.' : ''}</p>` : ''}
   </section>`;
 }
@@ -1428,7 +1428,7 @@ const INFO = {
     <p><strong>Guadagno nel periodo</strong>: quanto è cresciuto il conto (titoli più liquidità), togliendo i soldi che hai versato nel frattempo.</p>
     <p><strong>IRR</strong>: il tasso annuo composto che hanno reso i tuoi soldi, tenendo conto di quanto e quando li hai versati. È come un deposito che rende ogni anno quella percentuale.</p>
     <p><strong>TWR</strong>: il rendimento annuo delle tue scelte di investimento, senza l'effetto dei versamenti. Si usa per confrontarsi con un indice o un fondo.</p>
-    <p><strong>vs S&P 500</strong>: quanto avresti oggi se ogni versamento fosse andato, lo stesso giorno, in un ETF sull'S&P 500${T.bench && T.bench.adjusted ? ' con i dividendi reinvestiti' : ''}: ${T.benchEnd ? eur(T.benchEnd, 0) : '—'}${T.benchIrr != null ? ', ' + pct(T.benchIrr, 1) + ' annuo' : ''}. In euro al cambio BCE di ogni versamento, senza commissioni né tasse dell'ETF.</p>
+    <p><strong>S&P 500</strong>: quanto avresti oggi se ogni versamento fosse andato, lo stesso giorno, in un ETF sull'S&P 500${T.bench && T.bench.adjusted ? ' con i dividendi reinvestiti' : ''}: ${T.benchEnd ? eur(T.benchEnd, 0) : '—'}${T.benchIrr != null ? ', ' + pct(T.benchIrr, 1) + ' annuo' : ''}. In euro al cambio BCE di ogni versamento, senza commissioni né tasse dell'ETF.</p>
     ${(app.period || '1A') !== 'Tutto' ? '<p>Per i periodi parziali il calcolo parte dal valore del conto all\'inizio del periodo.</p>' : ''}
     ${T.missing > 0 ? `<p><strong>*</strong> Lo storico prezzi è scaricato per ${T.st.have} titoli su ${T.st.total}. Si completa da solo (Alpha Vantage gratuito: 25 richieste al giorno); intanto per i titoli mancanti uso l'ultimo prezzo di acquisto o vendita. Il valore di oggi è sempre esatto.</p>` : ''}`; },
   budget: () => `<h2>Come si divide il budget</h2>
@@ -1455,6 +1455,17 @@ function openSheet(html) {
   document.body.appendChild(d);
 }
 function closeSheet() { const d = $('#sheet'); if (d) d.remove(); }
+
+// Se cambia la larghezza (rotazione, finestra), i grafici si ridisegnano invece di ingrandirsi.
+// Mai mentre si scrive o con un pannello aperto: su iPhone la tastiera cambia solo l'altezza.
+let lastW = window.innerWidth, wTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(wTimer);
+  wTimer = setTimeout(() => {
+    if (window.innerWidth === lastW || $('#full') || $('#sheet') || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) return;
+    lastW = window.innerWidth; if ($('#root [data-chart]')) { app._keepScroll = true; render(); }
+  }, 150);
+});
 
 // ---------- Grafico a schermo intero (anche in orizzontale) ----------
 function openFull(kind, arg) {
