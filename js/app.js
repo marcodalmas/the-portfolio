@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.2.2';
+const VERSION = '2.2.3';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -1243,6 +1243,7 @@ function viewSettings(back) {
     <label class="field">Chiave Finnhub (prezzi) · finnhub.io → Get free API key<input class="small" name="finnhub" value="${esc(k.finnhub)}" autocomplete="off"></label>
     <label class="field">Chiave Alpha Vantage (dividendi e fondamentali) · alphavantage.co → Get free API key<input class="small" name="alphavantage" value="${esc(k.alphavantage)}" autocomplete="off"></label>
     <p class="note" style="margin:0">Alpha Vantage gratuito: 25 richieste al giorno per chiave, da dividere tra tutti i dispositivi. ${avStatusHtml()}</p>
+    ${(() => { const f = M.fxSource('USD'); return f.rate ? `<div><div class="kv"><span>Cambio €/$ in uso</span><strong>${fmt(f.rate, 4)}</strong></div><p class="note" style="margin:8px 0 0">${f.src === 'BCE' ? `Cambio BCE del ${dIt(f.d)}: le fonti di mercato non rispondono.` : `Di mercato, da ${f.src}, ${new Date(f.t).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`} Serve a valutare il portafoglio; costi, plusvalenze e dividendi restano al cambio BCE.</p></div>` : ''; })()}
     <button class="btn">Salva e aggiorna</button></form>
   <div class="card stack"><div class="ct">Imposta sui dividendi esteri</div>
     ${[['netto', 'Sul netto frontiera (consigliato)'], ['lordo', 'Sul lordo, come il rendiconto DEGIRO'], ['credito', 'Con credito della ritenuta USA (posizione contenziosa)']].map(([v, l]) => `<label class="n" style="display:flex;gap:10px;align-items:center;min-height:40px;font-size:15px"><input type="radio" name="tm" value="${v}" ${v === mode ? 'checked' : ''}> ${l}</label>`).join('')}</div>

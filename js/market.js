@@ -1,5 +1,5 @@
 // market.js — Dati di mercato scaricati all'apertura e tenuti in memoria sul dispositivo.
-// Cambi BCE: Frankfurter (gratuito, senza chiave). Quotazioni: Finnhub (chiave gratuita).
+// Cambi BCE: Frankfurter (gratuito, senza chiave). Cambio di mercato: Kraken, Coinbase, Alpha Vantage. Quotazioni: Finnhub (chiave gratuita).
 // Dati fondamentali e calendario dividendi: Alpha Vantage (chiave gratuita, 25 richieste al giorno).
 // Le chiavi restano sul dispositivo e non vengono sincronizzate.
 
@@ -57,32 +57,63 @@ export function fxLatest(ccy) {
   return ds.length ? t[ds[ds.length - 1]] : null;
 }
 
-// Cambio in tempo reale (come fa DEGIRO durante la giornata), se Finnhub lo fornisce; altrimenti il cambio BCE.
-let liveFx = load('livefx', {}); // ccy → { rate, prev, t }
+// ---------- Cambio di mercato ----------
+// Serve solo a valutare il portafoglio di oggi. Costi, plusvalenze e dividendi restano al cambio BCE, come vuole il fisco.
+// Fonti gratuite in ordine: Kraken e Coinbase (senza chiave), poi Alpha Vantage (chiave già presente, poche richieste al giorno).
+// Se nessuna risponde vale l'ultimo cambio BCE. Il cambio di Finnhub non è compreso nel piano gratuito.
+let liveFx = load('livefx', {}); // ccy → { rate, prev, t, src }
+// Il cambio di mercato vale finché la BCE non ne pubblica uno più recente (si riferisce alle 14:15 di Francoforte).
+function liveOf(ccy) {
+  const l = liveFx[ccy]; if (!l || !l.src || !(l.rate > 0) || Date.now() - l.t > 96 * 3600 * 1000) return null;
+  const ds = Object.keys(fxCache[ccy] || {}).sort(), last = ds[ds.length - 1];
+  return Date.now() - l.t < 3600 * 1000 || !last || l.t > Date.parse(last + 'T13:15:00Z') ? l : null;
+}
 export function fxNow(ccy) {
   if (!ccy || ccy === 'EUR') return 1;
-  const l = liveFx[ccy];
-  if (l && l.rate && Date.now() - l.t < 36 * 3600 * 1000) return l.rate;
-  return fxLatest(ccy);
+  const l = liveOf(ccy); return l ? l.rate : fxLatest(ccy);
 }
 // Cambio della chiusura precedente, per la variazione del giorno in euro.
 export function fxPrev(ccy) {
   if (!ccy || ccy === 'EUR') return 1;
-  const l = liveFx[ccy];
-  if (l && l.prev && Date.now() - l.t < 36 * 3600 * 1000) return l.prev;
+  const l = liveOf(ccy);
+  if (l && l.prev) return l.prev;
   const t = fxCache[ccy] || {}; const ds = Object.keys(t).sort();
   const todayIso = today();
   const prev = ds.filter((d) => d < todayIso);
   return prev.length ? t[prev[prev.length - 1]] : fxLatest(ccy);
 }
-export function fxIsLive(ccy = 'USD') { const l = liveFx[ccy]; return !!(l && l.rate && Date.now() - l.t < 3600 * 1000); }
+export const fxIsLive = (ccy = 'USD') => !!liveOf(ccy);
+// Da dove arriva il cambio in uso: { rate, src, t } oppure { rate, src: 'BCE', d }.
+export function fxSource(ccy = 'USD') {
+  const l = liveOf(ccy); if (l) return { rate: l.rate, src: l.src, t: l.t };
+  return { rate: fxLatest(ccy), src: 'BCE', d: Object.keys(fxCache[ccy] || {}).sort().pop() || null };
+}
+async function quick(url) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 6000);
+  try { const r = await fetch(url, { signal: c.signal, credentials: 'omit' }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return await r.json(); } finally { clearTimeout(t); }
+}
+const FX_SOURCES = [
+  ['Kraken', async (c) => {
+    const j = await quick(`https://api.kraken.com/0/public/Ticker?pair=EUR${c}`), x = Object.values(j.result || {})[0], a = Number(x.a[0]), b = Number(x.b[0]);
+    if (!(a >= b && a / b < 1.004)) throw new Error('scarto anomalo');
+    return { rate: (a + b) / 2, prev: Number(x.o) || null }; // «o» è l'apertura di mezzanotte UTC, tre ore dopo la chiusura di New York
+  }],
+  ['Coinbase', async (c) => ({ rate: Number((await quick('https://api.coinbase.com/v2/exchange-rates?currency=EUR')).data.rates[c]) })],
+  ['Alpha Vantage', async (c) => {
+    const k = keys().alphavantage, at = load('fxav', 0); if (!k || Date.now() - at < 3 * 3600 * 1000 || Date.now() < avBlockedUntil || avLeft() <= 0) throw new Error('in attesa');
+    save('fxav', Date.now()); avLast = Date.now();
+    avCount = { day: today(), n: (avCount.day === today() ? avCount.n : 0) + 1 }; save('avcount', avCount);
+    const j = await quick(`https://www.alphavantage.co/query?function=CURRENCY_EXCHANGE_RATE&from_currency=EUR&to_currency=${c}&apikey=${encodeURIComponent(k)}`);
+    return { rate: Number(j['Realtime Currency Exchange Rate']['5. Exchange Rate']) };
+  }],
+];
 export async function updateLiveFx(ccys = ['USD']) {
   for (const c of ccys) {
     if (c === 'EUR') continue;
-    const j = await fh(`quote?symbol=${encodeURIComponent('OANDA:EUR_' + c)}`).catch(() => null);
-    if (j && j.c > 0) { liveFx[c] = { rate: j.c, prev: j.pc > 0 ? j.pc : null, t: Date.now() }; continue; }
-    const r = await fh(`forex/rates?base=EUR`).catch(() => null);
-    if (r && r.quote && r.quote[c] > 0) liveFx[c] = { rate: r.quote[c], prev: (liveFx[c] && liveFx[c].prev) || null, t: Date.now() };
+    const ref = fxLatest(c), ok = (v) => v > 0 && (!ref || Math.abs(v / ref - 1) < 0.05); // oltre il 5% dalla BCE è un errore
+    for (const [src, get] of FX_SOURCES) {
+      try { const r = await get(c); if (!ok(r.rate)) continue; liveFx[c] = { rate: r.rate, prev: ok(r.prev) ? r.prev : null, t: Date.now(), src }; break; } catch { /* si prova la fonte dopo */ }
+    }
   }
   save('livefx', liveFx);
 }
