@@ -411,3 +411,5 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .pk { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--line2); cursor: pointer; } .pk:last-child { border-bottom: 0; } .pk[hidden], .pkg[hidden] { display: none; }
 .pk input { width: 22px; height: 22px; flex: none; accent-color: var(--c-1); } .pk .w { min-width: 0; display: grid; } .pk .n { font-size: 13px; color: var(--muted); } .pk .n:empty { display: none; }
 .pkg { margin-top: 24px; }
+/* Totale del budget, sotto le barre: come la riga di totale delle tabelle. */
+.pbr.ptot { border-top: 1px solid var(--edge); margin-top: -1px; } .ptot .pt { margin-bottom: 0; } .ptot .pt span { font-weight: 600; color: var(--ink); } .ptot .pt span.down { color: var(--down); } .ptot .pv { margin-top: 2px; }

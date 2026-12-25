@@ -160,7 +160,7 @@ export function barsH(rows, { diverging = false, color = 'var(--c-1)', label = '
 /** Una riga per titolo: fascia chiara = previsto, barra piena = reale; la parte oltre il previsto è rossa.
  *  refName: terzo valore di riferimento (r.ref), segnato solo dove è diverso da r.a.
  *  rows: [{ label, a, b, aText, bText, note, href, ref, pctText, refText }] */
-export function pairedBars(rows, { aName, bName, refName = '' }) {
+export function pairedBars(rows, { aName, bName, refName = '', total = null }) {
   const max = Math.max(1, ...rows.map((r) => Math.max(r.a || 0, r.b || 0, refName ? r.ref || 0 : 0)));
   const anyOver = rows.some((r) => (r.b || 0) > (r.a || 0) * 1.005);
   return `<div class="legend"><span><i class="box pa"></i>${esc(aName)}</span><span><i class="box pb2"></i>${esc(bName)}</span>${anyOver ? '<span><i class="box pov"></i>Oltre il previsto</span>' : ''}${refName ? `<span><i class="vmark ref"></i>${esc(refName)}</span>` : ''}</div>
@@ -178,7 +178,7 @@ export function pairedBars(rows, { aName, bName, refName = '' }) {
     </div>
     <div class="pv">${esc(r.bText)} <span>su ${esc(r.aText)}</span>${r.pctText ? `<span class="pw"><strong>${esc(r.pctText)}</strong> · ${esc(r.refText)}</span>` : ''}</div>
   </${r.href ? 'a' : 'div'}>`;
-  }).join('')}</div>`;
+  }).join('')}${total ? `<div class="pbr ptot"><div class="pt"><strong>Totale</strong><span class="${total.over ? 'down' : ''}">${esc(total.note)}</span></div><div class="pv">${esc(total.bText)} <span>su ${esc(total.aText)}</span></div></div>` : ''}</div>`;
 }
 
 /** Intervallo a 52 settimane con il prezzo attuale e il prezzo d'ingresso del fondo. */

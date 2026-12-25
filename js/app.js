@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.2.3';
+const VERSION = '2.2.4';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -1485,7 +1485,7 @@ const INFO = {
   budget: () => `<h2>Come si divide il budget</h2>
     <p><strong>Peso del fondo</strong>: quanto il fondo ha investito in ogni titolo «nel budget» (azioni del fondo × prezzo d'ingresso), in percentuale sul totale. È il riferimento e resta sempre visibile.</p>
     <p><strong>Peso tuo</strong>: con «Modifica pesi» fissi la percentuale dei titoli che vuoi. Gli altri si dividono il resto in proporzione al fondo, così il totale è sempre 100%.</p>
-    <p>A destra di ogni titolo leggi la differenza: <strong>−</strong> quanto manca per arrivare al previsto, <strong>+</strong> quanto sei oltre.</p>
+    <p>A destra di ogni titolo leggi la differenza dal previsto di quel titolo, in percentuale e in euro: <strong>−</strong> quanto manca, <strong>+</strong> quanto sei oltre. In fondo c'è la stessa differenza per tutto il budget.</p>
     <p>La fascia chiara è il <strong>previsto</strong>, cioè la tua quota per quel titolo. La barra blu è l'<strong>investito</strong>: quanto hai speso finora, commissioni comprese. La parte rossa è quanto hai investito oltre il previsto. Il segno arancione, quando c'è, è il livello che avresti con il peso del fondo.</p>`,
   sconto: () => `<h2>Distanza dall'ingresso</h2>
     <p>Quanto il prezzo di oggi è lontano dal prezzo d'ingresso stimato del fondo. In verde (−) oggi costa meno di quanto l'ha pagato il fondo; in rosso (+) costa di più.</p>
@@ -1999,6 +1999,12 @@ function budgetShares(list, pins) {
 }
 const budgetItems = () => [...app.state.opp.values()].filter((o) => o.budget).map((o) => { const c = oppCalc(o); return { tk: o.ticker, o, c, bets: c.fundBets || 0 }; });
 const budgetPins = () => { const w = app.state.cfg.weights; return w && Object.keys(w).length ? w : null; };
+// Scostamento dal previsto: «−54% | −8.718 €». La percentuale è sul previsto di quel titolo; senza previsto restano gli euro.
+function gapText(planned, invested) {
+  const d = invested - planned; if (Math.abs(d) <= 0.5) return '0 €';
+  const p = planned > 0.5 ? d / planned * 100 : null, n = p == null ? 0 : Math.abs(p);
+  return (p == null ? '' : `${p < 0 ? '−' : '+'}${fmt(n, n < 9.95 ? 1 : 0).replace(/,0$/, '')}% | `) + eur(d, 0, { signed: true });
+}
 function budgetRows() {
   const list = budgetItems(), tot = app.state.cfg.budget || 0, sh = budgetShares(list, budgetPins());
   return list.map(({ tk, o, c }) => { const { share, fund, pinned } = sh.by.get(tk); return { o, c, share, fund, pinned, planned: tot * share, fundPlanned: tot * fund, delta: tot * share - c.invested }; }).sort((a, b) => b.planned - a.planned);
@@ -2138,7 +2144,7 @@ function viewOpps(f, order) {
   <section class="side-col"><div class="card" style="margin-bottom:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:4px 10px;flex-wrap:wrap"><div class="ct" style="display:flex;align-items:center;gap:2px">Budget <button type="button" class="iconbtn sm" data-info="budget" aria-label="Come si divide il budget">${ICON.info}</button></div>
     <label class="n" style="font-size:13.5px;color:var(--muted);display:flex;align-items:center;gap:6px">Totale € <input id="budget" inputmode="decimal" value="${tot ? fmt(tot, 0) : ''}" aria-label="Budget totale in euro" style="width:96px;height:34px;text-align:right;border:1px solid var(--edge);border-radius:4px;padding:0 8px;font-family:var(--sans)"></label></div>
-    ${br.length ? pairedBars(br.map((x) => ({ label: x.o.ticker, a: x.planned, b: x.c.invested, aText: eur(x.planned, 0), bText: eur(x.c.invested, 0), ref: x.fundPlanned, refText: `fondo ${pTxt(x.fund)}%`, pctText: pTxt(x.share) + '%', note: Math.abs(x.delta) > 0.5 ? eur(-x.delta, 0, { signed: true }) : '0 €', href: '#/opportunita/' + encodeURIComponent(x.o.ticker) })), { aName: 'Previsto', bName: 'Investito', refName: budgetPins() ? 'Peso del fondo' : '' }) + `<a class="btn light block" href="#/opportunita/pesi" style="margin-top:14px">${ICON.edit}Modifica pesi</a><a class="btn light block" href="#/opportunita/titoli" style="margin-top:10px">Aggiungi o togli titoli</a>` : '<p class="note">Nessun titolo nel budget.</p><a class="btn light block" href="#/opportunita/titoli">Scegli i titoli</a>'}
+    ${br.length ? pairedBars(br.map((x) => ({ label: x.o.ticker, a: x.planned, b: x.c.invested, aText: eur(x.planned, 0), bText: eur(x.c.invested, 0), ref: x.fundPlanned, refText: `fondo ${pTxt(x.fund)}%`, pctText: pTxt(x.share) + '%', note: gapText(x.planned, x.c.invested), href: '#/opportunita/' + encodeURIComponent(x.o.ticker) })), { aName: 'Previsto', bName: 'Investito', refName: budgetPins() ? 'Peso del fondo' : '', total: (() => { const p = br.reduce((s, x) => s + x.planned, 0), i = br.reduce((s, x) => s + x.c.invested, 0); return { over: i > p, aText: eur(p, 0), bText: eur(i, 0), note: gapText(p, i) }; })() }) + `<a class="btn light block" href="#/opportunita/pesi" style="margin-top:14px">${ICON.edit}Modifica pesi</a><a class="btn light block" href="#/opportunita/titoli" style="margin-top:10px">Aggiungi o togli titoli</a>` : '<p class="note">Nessun titolo nel budget.</p><a class="btn light block" href="#/opportunita/titoli">Scegli i titoli</a>'}
     ${(() => { const out = br.length ? app.res.positions.filter((p) => p.ticker && !app.state.opp.get(p.ticker)?.budget).map((p) => esc(p.ticker)) : []; return out.length ? `<p class="note" style="margin-top:12px">In portafoglio ma fuori dal budget: <strong>${out.join(', ')}</strong></p>` : ''; })()}
   </div></section>
   <section>
