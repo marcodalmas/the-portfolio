@@ -57,7 +57,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .main { padding-bottom: calc(104px + var(--safe-b)); }
 /* Testata e contenuto hanno la stessa larghezza, margini compresi: i bordi coincidono su ogni schermo. */
 .wrap { max-width: calc(1120px + 2 * var(--gut)); margin: 0 auto; }
-.narrow > *, .hero:has(+ .narrow) > *, .hbar.narrow .hin > * { max-width: 760px; } .hbar.narrow > .hin { max-width: calc(1120px + 2 * var(--gut)); }
+.narrow > *, .hero:has(+ .narrow) > *, .hbar.narrow .hin > * { max-width: 760px; }
 .pad { padding: 22px var(--gut) 0; }
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--paper); border-top: 1px solid var(--line);
   display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 0 4px calc(6px + var(--safe-b)); }
@@ -85,7 +85,7 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Prima pagina: nome al centro e riga della data tra due filetti. */
 .mast { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; min-height: 56px; }
 .mast .brand { text-align: center; font-size: 36px; }
-.mast .iconbtn:first-child { margin-left: -11px; } .mast .iconbtn:last-child { margin-right: -11px; justify-self: end; }
+
 .dateline { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; margin-bottom: 20px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dateline span:first-child::first-letter { text-transform: uppercase; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
@@ -379,8 +379,8 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
   .side .foot { font-size: 13px; line-height: 1.55; color: var(--muted); margin: 28px 10px 0; }
   .main { flex: 1; min-width: 0; padding-bottom: 60px; } .tabbar { display: none; }
   .hero { padding-top: max(26px, var(--top)); } .hero .big { font-size: 80px; } .hero h1 { font-size: 46px; } .brand { font-size: 42px; }
-  .mast { grid-template-columns: 1fr auto auto; } .mast .brand { display: none; } .mast .brand-wide { display: block; font-size: 15px; color: var(--muted2); } .mast .iconbtn { margin: 0 !important; } .mast .iconbtn:first-child { order: 2; } .mast .iconbtn:last-child { order: 3; }
-  /* Ora e cambio sono già nella colonna a sinistra: qui basta la data. */ .dateline { display: none; } .mast { border-bottom: 1px solid var(--ink); padding-bottom: 8px; margin-bottom: 24px; }
+  .mast .brand { display: none; } .mast .brand-wide { display: block; font-size: 15px; color: var(--muted2); }
+  /* Ora e cambio sono già nella colonna a sinistra: qui basta la data. */ .dateline { display: none; } .mast { border-bottom: 1px solid var(--ink); padding-bottom: 8px; }
   .hero .stats { max-width: 760px; } .stats > div { padding: 0 20px; } .stats .v { font-size: 21px; }
   .pad { padding-top: 30px; } .wide { display: initial; }
   .tr { grid-template-columns: 1.3fr .95fr .95fr 1.15fr 1fr .9fr 1fr .85fr; gap: 14px; }
@@ -410,19 +410,27 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .pkg { margin-top: 24px; }
 /* Totale del budget, sotto le barre: come la riga di totale delle tabelle. */
 .pbr.ptot { border-top: 1px solid var(--edge); margin-top: -1px; } .ptot .pt { margin-bottom: 0; } .ptot .pt span { font-weight: 600; color: var(--ink); } .ptot .pt span.down { color: var(--down); } .ptot .pv { margin-top: 2px; }
-/* Testata bloccata. Da ferma ha l'altezza di sempre; quando si scorre sale di pochi punti e il titolo si rimpicciolisce,
-   senza cambiare altezza alla pagina. Il testo resta comunque sotto la fascia che iOS sfoca (circa 80 punti). */
+/* Testata bloccata, come in The Ledger. Scorrendo sale di pochi punti e il nome si rimpicciolisce, senza cambiare altezza alla pagina.
+   Il testo resta sotto la fascia che iOS sfoca (circa 80 punti dal bordo). */
 html { scroll-padding-top: var(--hb, 0px); }
 .hbar { position: sticky; top: calc(-1 * min(var(--gap-t), 16px)); z-index: 10; background: var(--paper); }
-.hbar::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--line); opacity: 0; transition: opacity .18s; } .hbar.stuck::after { opacity: 1; }
+.hbar .hin { max-width: calc(1120px + 2 * var(--gut)); margin: 0 auto; padding: max(8px, var(--top)) var(--gut) 0; }
+.hbar::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--line); opacity: 0; transition: opacity .18s; } .hbar.stuck::after { opacity: 1; } .hbar.under::after { opacity: 0; transition: none; }
 .hbar + .hero { padding-top: 0; }
-.hbar .brand, .hbar .top h1 { transform-origin: left center; transition: transform .18s ease-out; } .hbar.stuck .brand, .hbar.stuck .top h1 { transform: scale(.72); }
-.hbar.home .brand { transform-origin: center; }
-.hbar.inner .hin { display: flex; align-items: center; justify-content: space-between; gap: 16px; } .hbar.inner .back { flex: none; }
-.hname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 18px var(--serif); letter-spacing: -.01em; opacity: 0; transition: opacity .18s; } .hbar.named .hname { opacity: 1; }
+.mast .name { display: grid; align-items: center; min-width: 0; text-align: center; } .mast .nm, .mast .pg { grid-area: 1 / 1; min-width: 0; transition: transform .18s ease-out, opacity .18s; }
+.mast .pg { font: 600 19px/1.2 var(--serif); letter-spacing: -.01em; opacity: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar.stuck .nm { transform: scale(.66); } .hbar.named .nm { opacity: 0; } .hbar.named .pg { opacity: 1; }
+.mast .ml { margin-left: -11px; display: flex; } .mast .mr { margin-right: -11px; display: flex; justify-content: flex-end; }
+.mast .back { width: 44px; height: 44px; margin: 0; justify-content: center; color: var(--ink); } .mast .back svg { width: 22px; height: 22px; }
+.subnav { position: sticky; top: var(--hb, 0px); z-index: 9; background: var(--paper); max-width: calc(1120px + 2 * var(--gut)); margin: 16px auto 0; padding: 0 var(--gut); } .subnav .seg { margin: 0; } .subnav.stuck { border-bottom: 1px solid var(--line); margin-bottom: -1px; }
 /* Telefono in orizzontale: lo schermo è basso, la testata scorre con la pagina. */
-@media (max-height: 480px) { .hbar { position: static; } }
-@media (min-width: 900px) { .hname { margin-right: auto; } .hbar { top: calc(-1 * max(14px, min(var(--gap-t), 16px))); } .hbar.home .mast { margin-bottom: 0; border-bottom: 0; } .hbar.home::after { opacity: 1; background: var(--ink); left: max(var(--gut), calc((100% - 1120px) / 2)); right: max(var(--gut), calc((100% - 1120px) / 2)); } .hbar.home + .hero { padding-top: 24px; } }
+@media (max-height: 480px) { .hbar, .subnav { position: static; } }
+@media (min-width: 900px) {
+  .hbar { top: calc(-1 * max(14px, min(var(--gap-t), 16px))); } .hbar .hin { padding-top: max(26px, var(--top)); } .hbar + .hero { padding-top: 24px; } .hbar::after { display: none; }
+  .mast { grid-template-columns: auto 1fr auto auto; } .mast .name { text-align: left; } .hbar.stuck .nm { transform: none; } .mast .pg { font-size: 22px; }
+  .mast .ml, .mast .mr { margin: 0; } .hbar:not(.inner) .ml { order: 2; } .hbar:not(.inner) .mr { order: 3; } .hbar:not(.inner) .mast { grid-template-columns: 1fr auto auto; }
+  .mast .back { width: auto; padding-right: 14px; color: var(--muted2); } .mast .back svg { width: auto; height: auto; }
+}
 @media (prefers-reduced-motion: reduce) { .hbar *, .hbar::after { transition: none !important; } }
 /* Liquidità e fabbisogno, sotto i tre numeri di Opportunità */
 .liq { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 6px; }

@@ -236,7 +236,7 @@ export function bigInvestors(X) {
         ${news ? `<span class="bi-tag">${news} ${news === 1 ? 'documento nuovo' : 'documenti nuovi'}</span>` : ''}<span data-prog="${inv.cik}">${progHtml(inv.cik)}</span></a>`;
     }).join('');
     const miss = PRESETS.filter((p) => !S().inv.has(p.cik)), ideas = IDEAS.filter((p) => !S().inv.has(p.cik));
-    return `<header class="hero"><div class="top"><span class="brand">Big Investors</span>${list.length ? `<button type="button" class="iconbtn" id="bi-ref" aria-label="Controlla i nuovi depositi">${ICON.refresh}</button>` : ''}</div>
+    return `<header class="hero"><h1>Big Investors</h1>${list.length ? `<button type="button" class="iconbtn" id="bi-ref" aria-label="Controlla i nuovi depositi">${ICON.refresh}</button>` : ''}
       ${due && list.length ? `<div class="meta-line" style="margin-top:12px">Prossimo 13F: dati al ${qn(due.period)}, da depositare entro il ${dShort(due.due)}</div>` : ''}</header>
     <div class="pad wrap"><div class="cols"><section>${setup()}${errMsg && !noFn ? `<div class="err" role="alert" style="margin:0 4px 10px">${esc(errMsg)}</div>` : ''}${pendingCards()}
       ${list.length ? `<div class="card">${rows}</div>` : `<div class="card"><p class="bi-p" style="margin:0">Segui i portafogli dei grandi investitori dai loro depositi alla SEC: posizioni, movimenti di ogni trimestre e una stima del prezzo medio d'acquisto.</p></div>`}
@@ -265,7 +265,7 @@ export function bigInvestors(X) {
     const link = (k, l) => `<a class="chip ${v === k ? 'on' : ''}" href="#/investitori/${cik}?v=${k}">${l}</a>`;
     const head = `<header class="hero"><a class="back" href="#/investitori">${ICON.back}Big Investors</a><h1>${esc(inv.name)}</h1>
       ${n ? `<div class="big" style="font-size:34px;margin-top:8px">${big(c.tot)}</div><div class="meta-line">ai prezzi di oggi · ${big(B.total[last])} al ${qn(last)}</div>` : ''}
-      <div class="chips seg" style="margin-top:16px">${link('posizioni', 'Posizioni')}${link('movimenti', 'Movimenti')}${link('novita', 'Documenti')}${link('opzioni', 'Opzioni')}</div></header>`;
+      <div class="chips seg sub">${link('posizioni', 'Posizioni')}${link('movimenti', 'Movimenti')}${link('novita', 'Documenti')}${link('opzioni', 'Opzioni')}</div></header>`;
     const wait = `<span data-prog="${cik}">${progHtml(cik)}</span>`;
     let body;
     if (v === 'opzioni') body = viewOpts(inv, B);

@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.3.2';
+const VERSION = '2.4.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -550,7 +550,7 @@ function lastImportText() {
   return ds.length ? 'Ultimo movimento importato: ' + dShort(ds[ds.length - 1]) : 'Nessun import ancora';
 }
 function wire() {
-  const e = $('#eye'); if (e) e.onclick = () => { app.hide = !app.hide; localStorage.setItem('tp.hide', app.hide ? '1' : '0'); render(); };
+  const e = $('#eye'); if (e) e.onclick = () => { app.hide = !app.hide; localStorage.setItem('tp.hide', app.hide ? '1' : '0'); app._keepScroll = true; render(); };
   const r = $('#refresh'); if (r) r.onclick = () => refreshAll(true);
   document.querySelectorAll('[data-avretry]').forEach((b) => b.onclick = () => { M.avReset(); b.textContent = 'Riprovo…'; bgRunning = false; backgroundUpdates(app.res.positions.map((p) => p.ticker).filter(Boolean)); setTimeout(() => softRender(), 20000); });
   document.querySelectorAll('#root [data-period]').forEach((b) => b.onclick = () => { app.period = b.dataset.period; app._keepScroll = true; render(); });
@@ -564,12 +564,15 @@ function wire() {
 // Se cambiano solo i filtri (stesso indirizzo prima del «?») la pagina resta ferma.
 const navPos = {};
 const navPath = () => (location.hash || '#/').split('?')[0];
-function markNav() { app._nav = navPath(); if (!window.history.state?.tp) window.history.replaceState({ tp: 1 }, ''); }
+const navSec = () => new URLSearchParams((location.hash.split('?')[1]) || '').get('v') || '';
+function markNav() { app._nav = navPath(); app._navSec = navSec(); if (!window.history.state?.tp) window.history.replaceState({ tp: 1 }, ''); }
 function onNav() {
   const from = app._nav, to = navPath(), y = window.scrollY, back = app._back || !!window.history.state?.tp;
   if (from) navPos[from] = y;
+  const sec = $('.subnav.stuck') && to === from && navSec() !== app._navSec;
   app._back = false; render(); markNav();
-  window.scrollTo(0, to === from ? y : back ? navPos[to] || 0 : 0);
+  let same = y; if (sec) { const s = $('.subnav'); if (s) same = Math.min(y, s.previousElementSibling.getBoundingClientRect().bottom + parseFloat(getComputedStyle(s).marginTop) + window.scrollY - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hb')) || 0)); }
+  window.scrollTo(0, to === from ? same : back ? navPos[to] || 0 : 0);
 }
 function render() {
   if (!app.state) return;
@@ -606,17 +609,25 @@ function render() {
 }
 
 // ---------- Testata bloccata ----------
-// La prima riga di ogni pagina (titolo, oppure il ritorno indietro) resta in alto mentre si scorre.
-// Nelle pagine interne, quando il titolo grande esce, il suo nome compare nella riga bloccata.
+// Stesso schema di The Ledger. In ogni pagina: un pulsante, «The Portfolio» al centro, un pulsante; sotto, data e cambio, poi il titolo.
+// Scorrendo resta solo la prima riga e, quando il titolo della pagina esce, il suo nome prende il posto di «The Portfolio».
+// A sinistra c'è l'occhio (nelle pagine interne il ritorno indietro), a destra l'aggiornamento (nelle interne l'occhio).
 function pinHeader() {
-  const hero = $('.main > .hero'), row = hero && hero.firstElementChild; if (!row) return;
-  const bar = document.createElement('div'); bar.className = 'hbar'; bar.innerHTML = '<div class="hero hin"></div>';
-  if (hero.nextElementSibling?.classList.contains('narrow')) bar.classList.add('narrow');
-  if (row.classList.contains('mast')) bar.classList.add('home');
-  bar.firstElementChild.append(row);
-  const h1 = hero.querySelector('h1');
-  if (row.classList.contains('back') && h1) { const t = document.createElement('span'); t.className = 'hname'; t.textContent = h1.textContent; t.setAttribute('aria-hidden', 'true'); bar.firstElementChild.append(t); bar.classList.add('inner'); }
-  hero.before(bar);
+  const hero = $('.main > .hero'); if (!hero) return;
+  const back = hero.querySelector(':scope > a.back'), own = hero.querySelector('#bi-ref');
+  const wd = new Date(M.today() + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long' }), day = `${wd[0].toUpperCase() + wd.slice(1)} ${dIt(M.today(), true)}`;
+  const bar = document.createElement('div'); bar.className = 'hbar' + (back ? ' inner' : '') + (hero.nextElementSibling?.classList.contains('narrow') ? ' narrow' : '');
+  bar.innerHTML = `<div class="hin"><div class="mast"><span class="ml"></span><div class="name"><span class="nm"><span class="brand">The Portfolio</span><span class="brand-wide">${back ? '' : day}</span></span><span class="pg" aria-hidden="true"></span></div><span class="mr"></span></div></div>`;
+  const L = bar.querySelector('.ml'), R = bar.querySelector('.mr');
+  if (back) {
+    const t = back.textContent.trim(); back.setAttribute('aria-label', `Torna a ${t}`); back.innerHTML = `${ICON.back}<span class="wide">${esc(t)}</span>`; L.append(back);
+    if (!hero.parentElement.querySelector('form')) R.innerHTML = eyeBtn(); // ridisegnare la pagina cancellerebbe quello che si sta scrivendo
+  } else { L.innerHTML = eyeBtn(); if (own) R.append(own); else R.innerHTML = `<button type="button" class="iconbtn" id="refresh" aria-label="Aggiorna prezzi">${ICON.refresh}</button>`; }
+  const h1 = hero.querySelector('h1'); bar.querySelector('.pg').textContent = h1 ? h1.textContent : 'Portafoglio';
+  const dl = document.createElement('div'); dl.className = 'dateline'; dl.innerHTML = `<span>${day}</span><span id="status">${esc(statusText())}</span>`;
+  hero.prepend(dl); hero.before(bar);
+  // Le sezioni di una pagina (Posizioni, Movimenti…) restano fisse sotto la testata.
+  const sub = hero.querySelector(':scope > .seg.sub'); if (sub) { const w = document.createElement('div'); w.className = 'subnav'; w.append(sub); hero.after(w); }
   prevRO.disconnect(); const p = $('.cb-prev'); if (p) prevRO.observe(p);
 }
 // L'anteprima di un grafico resta fissa solo se sotto rimane posto per i comandi: con molte barre li coprirebbe.
@@ -628,11 +639,14 @@ function fitPreview() {
 }
 function paintHeader() {
   const bar = $('.hbar'), root = document.documentElement; if (!bar) { root.style.removeProperty('--hb'); return; }
-  const cs = getComputedStyle(bar), pinned = cs.position === 'sticky';
-  root.style.setProperty('--hb', pinned ? `${bar.offsetHeight + parseFloat(cs.top)}px` : 'var(--safe-t)');
+  const cs = getComputedStyle(bar), pinned = cs.position === 'sticky', hb = pinned ? bar.offsetHeight + parseFloat(cs.top) : 0;
+  root.style.setProperty('--hb', pinned ? `${hb}px` : 'var(--safe-t)');
+  const ref = $('.main > .hero h1') || $('.main > .hero .big'), sub = $('.subnav');
+  const under = pinned && !!sub && window.scrollY > 0 && sub.getBoundingClientRect().top <= hb + 1;
   bar.classList.toggle('stuck', pinned && window.scrollY > 8);
+  bar.classList.toggle('named', pinned && !!ref && ref.getBoundingClientRect().bottom < hb + 4);
+  bar.classList.toggle('under', under); if (sub) sub.classList.toggle('stuck', under);
   fitPreview();
-  if (bar.classList.contains('inner')) { const h = $('.main > .hero h1'); bar.classList.toggle('named', pinned && !!h && h.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom + 4); }
 }
 window.addEventListener('scroll', paintHeader, { passive: true });
 window.addEventListener('resize', paintHeader);
@@ -721,10 +735,7 @@ function viewPortfolio() {
     <span class="r wide"><span class="a">${expDivPerShare(r.ticker) ? cur(expDivPerShare(r.ticker) * r.qty, r.ccy, 0, { mask: true }) : '—'}</span><span class="b">${f && f.divYield ? pct(f.divYield, 2, false) : expDivPerShare(r.ticker) && r.price ? pct(expDivPerShare(r.ticker) / r.price, 2, false) : '&nbsp;'}</span></span>
     </a>`;
   }).join('');
-  const wd = new Date(M.today() + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long' });
   return `<header class="hero">
-    <div class="mast">${eyeBtn()}<span class="brand">The Portfolio</span><span class="brand-wide">${wd[0].toUpperCase() + wd.slice(1)} ${dIt(M.today(), true)}</span><button type="button" class="iconbtn" id="refresh" aria-label="Aggiorna prezzi">${ICON.refresh}</button></div>
-    <div class="dateline"><span>${wd} ${dIt(M.today(), true)}</span><span id="status">${statusText()}</span></div>
     <div class="lbl">Valore del portafoglio</div>
     <div class="big">${eur(v.value)}</div>
     <div class="chg n ${cls(v.day)}">${arrow(v.day)}${app.hide ? '' : eur(v.day, 2, { signed: true }) + ' '}(${pct(v.dayPct)}) oggi</div>
@@ -774,7 +785,7 @@ function posSpark(r) {
 }
 
 function emptyState() {
-  return `<header class="hero"><div class="top"><span class="brand">The Portfolio</span></div><div class="big" style="font-size:30px;margin-top:12px">Benvenuto</div></header>
+  return `<header class="hero"><div class="big" style="font-size:30px;margin-top:12px">Benvenuto</div></header>
   <div class="pad wrap"><div class="card stack"><p style="margin:0;font-size:16.5px;line-height:1.45">Per iniziare carica i due file che scarichi da DEGIRO (sezione Attività, formato CSV): <strong>Transazioni</strong> ed <strong>Estratto conto</strong>, dall'apertura del conto a oggi.</p>
   <a class="btn block" href="#/altro/importa">Importa da DEGIRO</a></div></div>`;
 }
@@ -1066,7 +1077,7 @@ function viewDividends(p, da, a, tk) {
   const sum = (k) => sel.reduce((acc, r) => acc + r.x[k], 0);
   const T = { gross: sum('grossEur'), wh: sum('whEur'), tax: sum('tax'), fx: sum('fxCost'), net: sum('netEur'), grossUsd: sel.reduce((acc, r) => acc + (r.x.ccy === 'USD' ? r.x.gross : 0), 0) };
   const label = p === 'tutto' ? 'dall\'inizio' : /^y\d{4}$/.test(p) ? p.slice(1) : `dal ${dShort(from)} al ${dShort(to > M.today() ? M.today() : to)}`;
-  const head = `<header class="hero"><div class="top"><span class="brand">Dividendi</span>${eyeBtn()}</div>
+  const head = `<header class="hero"><h1>Dividendi</h1>
     ${filterBar('#/dividendi', { p, da, a, t: tk }, { years, tickers, pDefault: 'y' + thisYear() })}
     <div class="stats"><div><div class="lbl">Lordi</div><div class="v">${eur(T.gross)}</div><div class="s">${T.grossUsd ? cur(T.grossUsd, 'USD', 2, { mask: true }) : ''}</div></div>
     <div><div class="lbl">Tasse</div><div class="v down">${eur(-(T.wh + T.tax))}</div><div class="s">${eur(T.wh, 0)} USA<br>${eur(T.tax, 0)} Italia</div></div>
@@ -1216,7 +1227,7 @@ function viewMoves(f, p, da, a, tk) {
     ${tot.dep ? `<div class="kv"><span>Versamenti netti</span><span>${eur(tot.dep)}</span></div>` : ''}
     ${tot.fees ? `<div class="kv"><span>Costi del broker</span><span>${eur(tot.fees)}</span></div>` : ''}
   </div>` : '';
-  return `<header class="hero"><div class="top"><span class="brand">Movimenti</span>${eyeBtn()}</div>
+  return `<header class="hero"><h1>Movimenti</h1>
   ${filterBar('#/movimenti', { f, p, da, a, t: tk }, { years, tickers, types: fs })}
   </header>
   <div class="pad wrap narrow">${summary}${html || '<div class="card">Nessun movimento in questo periodo.</div>'}</div>`;
@@ -1236,7 +1247,7 @@ function viewMore(sub) {
   if (sub === 'fisco') return viewTax(back);
   if (sub === 'impostazioni') return viewSettings(back);
   const k = M.keys();
-  return `<header class="hero"><div class="top"><span class="brand">Altro</span>${eyeBtn()}</div></header>
+  return `<header class="hero"><h1>Altro</h1></header>
   <div class="pad wrap narrow"><div class="card list">
     <a href="#/altro/importa"><div class="w"><div class="t1">Importa ed esporta</div><div class="t2">Transazioni ed estratto conto DEGIRO, lista delle opportunità (anche in uscita) · ${esc(lastImportText())}</div></div><span aria-hidden="true">›</span></a>
     <a href="#/grafici"><div class="w"><div class="t1">Grafici</div><div class="t2">Costruisci i tuoi grafici su portafoglio e singoli titoli${app.state.chart.size ? ' · ' + app.state.chart.size + ' salvati' : ''}</div></div><span aria-hidden="true">›</span></a>
@@ -2169,7 +2180,7 @@ async function putOpp(t, o) {
 }
 function viewOpps(f, order) {
   const list = [...app.state.opp.values()].map((o) => ({ o, c: oppCalc(o) }));
-  const head = `<header class="hero"><div class="top"><span class="brand">Opportunità</span>${eyeBtn()}</div>`;
+  const head = `<header class="hero"><h1>Opportunità</h1>`;
   if (!list.length) return head + `</header><div class="pad wrap narrow"><div class="card stack"><p style="margin:0;font-size:15px;line-height:1.45">Qui segui i titoli comprati dai grandi fondi e quanto il prezzo è lontano dal loro ingresso. Per caricare la tua lista, importa il file <strong>opportunita.json</strong> da Altro → Importa, oppure aggiungi un titolo a mano.</p>
     <a class="btn block" href="#/altro/importa">Importa la lista</a><a class="btn light block" href="#/opportunita/nuovo">Aggiungi un titolo</a></div></div>`;
   const under = list.filter((x) => x.c.disc != null && x.c.disc > 0).length;
