@@ -57,7 +57,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .main { padding-bottom: calc(104px + var(--safe-b)); }
 /* Testata e contenuto hanno la stessa larghezza, margini compresi: i bordi coincidono su ogni schermo. */
 .wrap { max-width: calc(1120px + 2 * var(--gut)); margin: 0 auto; }
-.narrow > *, .hero:has(+ .narrow) > * { max-width: 760px; }
+.narrow > *, .hero:has(+ .narrow) > *, .hbar.narrow .hin > * { max-width: 760px; } .hbar.narrow > .hin { max-width: calc(1120px + 2 * var(--gut)); }
 .pad { padding: 22px var(--gut) 0; }
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--paper); border-top: 1px solid var(--line);
   display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 0 4px calc(6px + var(--safe-b)); }
@@ -323,7 +323,7 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .oppw:has(.opp-x) .opp { padding-right: 46px; }
 .opp-x { position: absolute; right: -8px; bottom: 6px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); cursor: pointer; } .opp-x:hover, .opp-x:focus-visible { color: var(--down); }
 .dot-b { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c-1); margin: 0 1px 2px 7px; vertical-align: middle; }
-.wtot { position: sticky; top: var(--top); z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--paper); border-bottom: 1px solid var(--line); padding: 10px 0 10px; margin-bottom: 14px; }
+.wtot { position: sticky; top: var(--hb, var(--top)); z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--paper); border-bottom: 1px solid var(--line); padding: 10px 0 10px; margin-bottom: 14px; }
 .wsum { display: flex; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; } .wsum strong { font-family: var(--serif); font-size: 32px; font-weight: 600; letter-spacing: -.02em; } .wsum span { font-size: 14px; color: var(--muted); } .wsum .down { color: var(--down); }
 .wr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 14px 0 6px; border-bottom: 1px solid var(--line2); font-variant-numeric: tabular-nums; } .wr:last-child { border-bottom: 0; }
 .wl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16.5px; } .wl strong { font-weight: 700; } .wl span { font-size: 14px; color: var(--muted); }
@@ -340,7 +340,7 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .cb-card .trend-h { margin-bottom: 6px; }
 .cb-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0 28px; }
 .cb-pre { text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 14px 0; min-height: 64px; cursor: pointer; display: grid; gap: 4px; align-content: start; } .cb-pre strong { font-size: 16px; font-weight: 600; line-height: 1.3; } .cb-pre span { font-size: 13.5px; color: var(--muted); } .cb-pre:hover strong { color: var(--blue); }
-.cb-prev { position: sticky; top: var(--top); z-index: 5; background: var(--paper); border-bottom: 1px solid var(--line); padding: 10px 0 12px; }
+.cb-prev { position: sticky; top: var(--hb, var(--top)); z-index: 5; background: var(--paper); border-bottom: 1px solid var(--line); padding: 10px 0 12px; }
 .cb-form { border-top: 0; margin-top: 8px !important; }
 .cb-l { display: grid; gap: 8px; font-size: 15px; font-weight: 600; color: var(--ink); margin: 22px 0 10px; } .cb-l:first-child { margin-top: 0; } .cb-l .muted { font-size: 13.5px; font-weight: 400; }
 .cb-l select, .cb-l input, .cb-dates input { width: 100%; min-width: 0; height: 48px; border: 1px solid var(--edge); border-radius: 4px; padding: 0 12px; font-size: 16px; font-weight: 400; color: var(--ink); background: var(--paper); }
@@ -402,9 +402,6 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 @media (max-width: 359px) { .hero .big { font-size: 48px; } .stats .v { font-size: 14.5px; } .tr { gap: 6px; } .tr .a { font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .bi-opp h3 { margin: 6px 0 2px; font-size: 16px; font-weight: 700; } .bi-opp .t1 .muted { font-weight: 400; } .bi-opp p { margin: 0 0 4px; font-size: 14px; color: var(--muted); }
-/* Quando questi riquadri restano fissi in alto, coprono anche lo spazio fino all'orologio. */
-.wtot::before, .cb-prev::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: calc(var(--gap-t) + min(var(--gap-t), 6px)); background: var(--paper); }
-.wtot, .cb-prev { margin-top: min(var(--gap-t), 24px); }
 /* Finestra stretta sul computer: senza costo e P/L in valuta (restano nella scheda del titolo), così le cifre non si toccano. */
 @media (min-width: 900px) and (max-width: 1179px) { .tr.pos { grid-template-columns: minmax(0, 1.7fr) 64px repeat(5, minmax(0, 1fr)); } .tr.pos > :nth-child(7), .tr.pos > :nth-child(8) { display: none; } }
 /* Scelta dei titoli del budget */
@@ -413,3 +410,22 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .pkg { margin-top: 24px; }
 /* Totale del budget, sotto le barre: come la riga di totale delle tabelle. */
 .pbr.ptot { border-top: 1px solid var(--edge); margin-top: -1px; } .ptot .pt { margin-bottom: 0; } .ptot .pt span { font-weight: 600; color: var(--ink); } .ptot .pt span.down { color: var(--down); } .ptot .pv { margin-top: 2px; }
+/* Testata bloccata. Da ferma ha l'altezza di sempre; quando si scorre sale di pochi punti e il titolo si rimpicciolisce,
+   senza cambiare altezza alla pagina. Il testo resta comunque sotto la fascia che iOS sfoca (circa 80 punti). */
+html { scroll-padding-top: var(--hb, 0px); }
+.hbar { position: sticky; top: calc(-1 * min(var(--gap-t), 16px)); z-index: 10; background: var(--paper); }
+.hbar::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--line); opacity: 0; transition: opacity .18s; } .hbar.stuck::after { opacity: 1; }
+.hbar + .hero { padding-top: 0; }
+.hbar .brand, .hbar .top h1 { transform-origin: left center; transition: transform .18s ease-out; } .hbar.stuck .brand, .hbar.stuck .top h1 { transform: scale(.72); }
+.hbar.home .brand { transform-origin: center; }
+.hbar.inner .hin { display: flex; align-items: center; justify-content: space-between; gap: 16px; } .hbar.inner .back { flex: none; }
+.hname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 18px var(--serif); letter-spacing: -.01em; opacity: 0; transition: opacity .18s; } .hbar.named .hname { opacity: 1; }
+/* Telefono in orizzontale: lo schermo è basso, la testata scorre con la pagina. */
+@media (max-height: 480px) { .hbar { position: static; } }
+@media (min-width: 900px) { .hname { margin-right: auto; } .hbar { top: calc(-1 * max(14px, min(var(--gap-t), 16px))); } .hbar.home .mast { margin-bottom: 0; border-bottom: 0; } .hbar.home::after { opacity: 1; background: var(--ink); left: max(var(--gut), calc((100% - 1120px) / 2)); right: max(var(--gut), calc((100% - 1120px) / 2)); } .hbar.home + .hero { padding-top: 24px; } }
+@media (prefers-reduced-motion: reduce) { .hbar *, .hbar::after { transition: none !important; } }
+/* Liquidità e fabbisogno, sotto i tre numeri di Opportunità */
+.liq { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 6px; }
+.liq > div { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 6px 0; font-size: 14.5px; color: var(--muted2); } .liq strong { color: var(--ink); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.liq small { display: block; font-size: 12.5px; color: var(--muted); margin-top: 1px; } .liq .tot { color: var(--ink); } .liq .tot span { font-weight: 600; } .liq .tot strong { font-weight: 700; }
+@media (min-width: 900px) { .liq { max-width: 760px; } }

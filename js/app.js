@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.2.5';
+const VERSION = '2.3.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -402,10 +402,13 @@ function availableToInvest() {
   if (!l || !l.scorta) return null;
   return (l.liquidita - l.carte - (l.pending || 0) - l.scorta) / 100 + (app.cash || 0);
 }
-function availableLine(light) {
-  const a = availableToInvest();
-  if (a == null) return '';
-  return `<div class="n" style="font-size:14px;color:var(--muted);margin-top:4px">Disponibile per investimenti <strong class="${a < 0 ? 'down' : ''}" style="color:${a < 0 ? 'var(--down)' : 'var(--ink)'}">${eur(a)}</strong> <span style="opacity:.8">· oltre la scorta di ${eur(app.ledgerLiq.scorta / 100, 0)} (The Ledger)</span></div>`;
+// Liquidità disponibile contro quella che serve a portare ogni titolo del budget al previsto.
+// Chi è oltre il previsto non riduce il fabbisogno: per usare quei soldi bisognerebbe prima vendere.
+function liquidityBlock(rows) {
+  const have = availableToInvest(); if (have == null) return '';
+  const need = rows.reduce((s, x) => s + Math.max(0, x.delta), 0), gap = have - need;
+  const row = (l, v, sub = '', c = '') => `<div class="${c}"><span>${l}${sub ? `<small>${sub}</small>` : ''}</span><strong>${v}</strong></div>`;
+  return `<div class="liq n">${row('Disponibile per investimenti', eur(have, 0, { signed: have < 0 }), `Oltre la scorta di ${eur(app.ledgerLiq.scorta / 100, 0)} (The Ledger)`)}${need > 0.5 ? row('Da investire per completare il budget', eur(need, 0)) + row(gap < 0 ? 'Liquidità mancante' : 'Liquidità in avanzo', eur(gap, 0, { signed: true }), '', 'tot') : ''}</div>`;
 }
 
 async function refreshAll(manual) {
@@ -570,6 +573,7 @@ function render() {
   const scroll = window.scrollY;
   if (app._sec !== parts[0]) { app._sec = parts[0]; app.filtOpen = null; }
   $('#root').innerHTML = shell(active, html);
+  pinHeader();
   wire();
   if (parts[0] === 't') wireTitle(decodeURIComponent(parts[1]));
   if (parts[0] === 'investitori') BI.wire(parts, params);
@@ -582,7 +586,31 @@ function render() {
   else if (parts[0] === 'opportunita' && parts[1] === 'titoli') wirePick();
   else { app.wDraft = null; if (parts[0] === 'opportunita') wireOpps(parts[1] ? decodeURIComponent(parts[1]) : null); }
   if (app._keepScroll) window.scrollTo(0, scroll); app._keepScroll = false;
+  paintHeader();
 }
+
+// ---------- Testata bloccata ----------
+// La prima riga di ogni pagina (titolo, oppure il ritorno indietro) resta in alto mentre si scorre.
+// Nelle pagine interne, quando il titolo grande esce, il suo nome compare nella riga bloccata.
+function pinHeader() {
+  const hero = $('.main > .hero'), row = hero && hero.firstElementChild; if (!row) return;
+  const bar = document.createElement('div'); bar.className = 'hbar'; bar.innerHTML = '<div class="hero hin"></div>';
+  if (hero.nextElementSibling?.classList.contains('narrow')) bar.classList.add('narrow');
+  if (row.classList.contains('mast')) bar.classList.add('home');
+  bar.firstElementChild.append(row);
+  const h1 = hero.querySelector('h1');
+  if (row.classList.contains('back') && h1) { const t = document.createElement('span'); t.className = 'hname'; t.textContent = h1.textContent; t.setAttribute('aria-hidden', 'true'); bar.firstElementChild.append(t); bar.classList.add('inner'); }
+  hero.before(bar);
+}
+function paintHeader() {
+  const bar = $('.hbar'), root = document.documentElement; if (!bar) { root.style.removeProperty('--hb'); return; }
+  const cs = getComputedStyle(bar), pinned = cs.position === 'sticky';
+  root.style.setProperty('--hb', pinned ? `${bar.offsetHeight + parseFloat(cs.top)}px` : 'var(--safe-t)');
+  bar.classList.toggle('stuck', pinned && window.scrollY > 8);
+  if (bar.classList.contains('inner')) { const h = $('.main > .hero h1'); bar.classList.toggle('named', pinned && !!h && h.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom + 4); }
+}
+window.addEventListener('scroll', paintHeader, { passive: true });
+window.addEventListener('resize', paintHeader);
 
 // ---------- Portafoglio ----------
 function expDivPerShare(ticker) {
@@ -1486,6 +1514,7 @@ const INFO = {
     <p><strong>Peso del fondo</strong>: quanto il fondo ha investito in ogni titolo «nel budget» (azioni del fondo × prezzo d'ingresso), in percentuale sul totale. È il riferimento e resta sempre visibile.</p>
     <p><strong>Peso tuo</strong>: con «Modifica pesi» fissi la percentuale dei titoli che vuoi. Gli altri si dividono il resto in proporzione al fondo, così il totale è sempre 100%.</p>
     <p>A destra di ogni titolo leggi la differenza dal previsto di quel titolo, in percentuale e in euro: <strong>−</strong> quanto manca, <strong>+</strong> quanto sei oltre. In fondo c'è la stessa differenza per tutto il budget.</p>
+    <p><strong>Liquidità mancante</strong>, in cima alla pagina: i soldi disponibili (conto titoli e conto corrente, oltre la scorta) meno la somma di quanto manca a ogni titolo. I titoli oltre il previsto non la riducono, perché per usare quei soldi dovresti prima vendere.</p>
     <p>La fascia chiara è il <strong>previsto</strong>, cioè la tua quota per quel titolo. La barra blu è l'<strong>investito</strong>: quanto hai speso finora, commissioni comprese. La parte rossa è quanto hai investito oltre il previsto. Il segno arancione, quando c'è, è il livello che avresti con il peso del fondo.</p>`,
   sconto: () => `<h2>Distanza dall'ingresso</h2>
     <p>Quanto il prezzo di oggi è lontano dal prezzo d'ingresso stimato del fondo. In verde (−) oggi costa meno di quanto l'ha pagato il fondo; in rosso (+) costa di più.</p>
@@ -2139,7 +2168,7 @@ function viewOpps(f, order) {
       <div><div class="lbl">Sotto l'ingresso</div><div class="v">${under} su ${list.length}</div><div class="s">titoli seguiti</div></div>
       <div><div class="lbl">Budget</div><div class="v">${eur(tot, 0)}</div><div class="s">${br.length} titoli</div></div>
       <div><div class="lbl">Investiti</div><div class="v">${eur(inv, 0)}</div><div class="s">${tot ? pct(inv / tot, 0, false) + ' del budget' : ''}</div></div>
-    </div>${availableLine(false)}</header>
+    </div>${liquidityBlock(br)}</header>
   <div class="pad wrap"><div class="cols rev">
   <section class="side-col"><div class="card" style="margin-bottom:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:4px 10px;flex-wrap:wrap"><div class="ct" style="display:flex;align-items:center;gap:2px">Budget <button type="button" class="iconbtn sm" data-info="budget" aria-label="Come si divide il budget">${ICON.info}</button></div>
