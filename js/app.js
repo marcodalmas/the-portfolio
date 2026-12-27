@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.3.0';
+const VERSION = '2.3.1';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -601,12 +601,21 @@ function pinHeader() {
   const h1 = hero.querySelector('h1');
   if (row.classList.contains('back') && h1) { const t = document.createElement('span'); t.className = 'hname'; t.textContent = h1.textContent; t.setAttribute('aria-hidden', 'true'); bar.firstElementChild.append(t); bar.classList.add('inner'); }
   hero.before(bar);
+  prevRO.disconnect(); const p = $('.cb-prev'); if (p) prevRO.observe(p);
+}
+// L'anteprima di un grafico resta fissa solo se sotto rimane posto per i comandi: con molte barre li coprirebbe.
+const prevRO = new ResizeObserver(() => fitPreview());
+function fitPreview() {
+  const p = $('.cb-prev'); if (!p) return;
+  const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hb')) || 0, tab = $('.tabbar')?.offsetHeight || 0;
+  p.classList.toggle('tall', window.innerHeight - top - tab - p.offsetHeight < 240);
 }
 function paintHeader() {
   const bar = $('.hbar'), root = document.documentElement; if (!bar) { root.style.removeProperty('--hb'); return; }
   const cs = getComputedStyle(bar), pinned = cs.position === 'sticky';
   root.style.setProperty('--hb', pinned ? `${bar.offsetHeight + parseFloat(cs.top)}px` : 'var(--safe-t)');
   bar.classList.toggle('stuck', pinned && window.scrollY > 8);
+  fitPreview();
   if (bar.classList.contains('inner')) { const h = $('.main > .hero h1'); bar.classList.toggle('named', pinned && !!h && h.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom + 4); }
 }
 window.addEventListener('scroll', paintHeader, { passive: true });
