@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.2.4';
+const VERSION = '2.2.5';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -675,7 +675,7 @@ function viewPortfolio() {
     <div class="lbl">Valore del portafoglio</div>
     <div class="big">${eur(v.value)}</div>
     <div class="chg n ${cls(v.day)}">${arrow(v.day)}${app.hide ? '' : eur(v.day, 2, { signed: true }) + ' '}(${pct(v.dayPct)}) oggi</div>
-    <div class="meta-line n">Liquidità ${eur(app.cash)}. Totale conto <strong>${eur(v.value + app.cash)}</strong></div>${availableLine(false)}
+    <div class="meta-line n">Liquidità ${eur(app.cash)}. Totale conto <strong>${eur(v.value + app.cash)}</strong></div>
     <div class="stats">
       <div><div class="lbl">Latente</div><div class="v ${cls(v.pl)}">${eur(v.pl, 2, { signed: true })}</div><div class="s">${pct(v.plPct, 1)}</div></div>
       <div><div class="lbl">Realizzato ${y}</div><div class="v ${cls(fy.result)}">${eur(fy.result, 2, { signed: true })}</div><div class="s">LIFO</div></div>
