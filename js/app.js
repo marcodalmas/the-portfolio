@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.4.0';
+const VERSION = '2.4.1';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -623,7 +623,7 @@ function pinHeader() {
     const t = back.textContent.trim(); back.setAttribute('aria-label', `Torna a ${t}`); back.innerHTML = `${ICON.back}<span class="wide">${esc(t)}</span>`; L.append(back);
     if (!hero.parentElement.querySelector('form')) R.innerHTML = eyeBtn(); // ridisegnare la pagina cancellerebbe quello che si sta scrivendo
   } else { L.innerHTML = eyeBtn(); if (own) R.append(own); else R.innerHTML = `<button type="button" class="iconbtn" id="refresh" aria-label="Aggiorna prezzi">${ICON.refresh}</button>`; }
-  const h1 = hero.querySelector('h1'); bar.querySelector('.pg').textContent = h1 ? h1.textContent : 'Portafoglio';
+  const h1 = hero.querySelector('h1'); bar.querySelector('.pg').textContent = h1 ? h1.textContent : ''; // in Portafoglio resta «The Portfolio»: sarebbe lo stesso nome tradotto
   const dl = document.createElement('div'); dl.className = 'dateline'; dl.innerHTML = `<span>${day}</span><span id="status">${esc(statusText())}</span>`;
   hero.prepend(dl); hero.before(bar);
   // Le sezioni di una pagina (Posizioni, Movimenti…) restano fisse sotto la testata.
@@ -641,7 +641,7 @@ function paintHeader() {
   const bar = $('.hbar'), root = document.documentElement; if (!bar) { root.style.removeProperty('--hb'); return; }
   const cs = getComputedStyle(bar), pinned = cs.position === 'sticky', hb = pinned ? bar.offsetHeight + parseFloat(cs.top) : 0;
   root.style.setProperty('--hb', pinned ? `${hb}px` : 'var(--safe-t)');
-  const ref = $('.main > .hero h1') || $('.main > .hero .big'), sub = $('.subnav');
+  const ref = $('.main > .hero h1'), sub = $('.subnav');
   const under = pinned && !!sub && window.scrollY > 0 && sub.getBoundingClientRect().top <= hb + 1;
   bar.classList.toggle('stuck', pinned && window.scrollY > 8);
   bar.classList.toggle('named', pinned && !!ref && ref.getBoundingClientRect().bottom < hb + 4);

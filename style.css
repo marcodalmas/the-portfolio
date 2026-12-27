@@ -419,7 +419,7 @@ html { scroll-padding-top: var(--hb, 0px); }
 .hbar + .hero { padding-top: 0; }
 .mast .name { display: grid; align-items: center; min-width: 0; text-align: center; } .mast .nm, .mast .pg { grid-area: 1 / 1; min-width: 0; transition: transform .18s ease-out, opacity .18s; }
 .mast .pg { font: 600 19px/1.2 var(--serif); letter-spacing: -.01em; opacity: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hbar.stuck .nm { transform: scale(.66); } .hbar.named .nm { opacity: 0; } .hbar.named .pg { opacity: 1; }
+.hbar.stuck .nm { transform: translateY(3px) scale(.66); } .hbar.named .nm { opacity: 0; } .hbar.named .pg { opacity: 1; }
 .mast .ml { margin-left: -11px; display: flex; } .mast .mr { margin-right: -11px; display: flex; justify-content: flex-end; }
 .mast .back { width: 44px; height: 44px; margin: 0; justify-content: center; color: var(--ink); } .mast .back svg { width: 22px; height: 22px; }
 .subnav { position: sticky; top: var(--hb, 0px); z-index: 9; background: var(--paper); max-width: calc(1120px + 2 * var(--gut)); margin: 16px auto 0; padding: 0 var(--gut); } .subnav .seg { margin: 0; } .subnav.stuck { border-bottom: 1px solid var(--line); margin-bottom: -1px; }
