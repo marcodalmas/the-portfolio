@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.3.1';
+const VERSION = '2.3.2';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -403,12 +403,28 @@ function availableToInvest() {
   return (l.liquidita - l.carte - (l.pending || 0) - l.scorta) / 100 + (app.cash || 0);
 }
 // Liquidità disponibile contro quella che serve a portare ogni titolo del budget al previsto.
-// Chi è oltre il previsto non riduce il fabbisogno: per usare quei soldi bisognerebbe prima vendere.
+// Poi lo stesso conto vendendo quello che eccede il piano: la parte oltre il previsto e i titoli fuori dal budget.
+// L'eccedenza nel budget è al costo, ma qui conta l'incasso: la si riporta al valore di oggi in proporzione.
+function sellable(rows) {
+  const over = rows.filter((x) => x.delta < -0.5 && x.c.invested > 0).map((x) => ({ tk: x.o.ticker, eur: -x.delta * (x.c.value != null ? x.c.value / x.c.invested : 1) }));
+  const out = app.res.positions.filter((p) => !p.ticker || !inBudget(p.ticker)).map((p) => { const r = app.val.rows.find((x) => x.isin === p.isin); return { tk: p.ticker || (r && r.short) || p.name, eur: r && r.mv != null ? r.mv : p.costEur }; });
+  return { over, out };
+}
+const listIt = (l) => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}`;
 function liquidityBlock(rows) {
   const have = availableToInvest(); if (have == null) return '';
-  const need = rows.reduce((s, x) => s + Math.max(0, x.delta), 0), gap = have - need;
+  const need = rows.reduce((s, x) => s + Math.max(0, x.delta), 0), gap = have - need, S = sellable(rows), sum = (l) => l.reduce((s, x) => s + x.eur, 0), names = (l) => esc(listIt(l.map((x) => x.tk)));
   const row = (l, v, sub = '', c = '') => `<div class="${c}"><span>${l}${sub ? `<small>${sub}</small>` : ''}</span><strong>${v}</strong></div>`;
-  return `<div class="liq n">${row('Disponibile per investimenti', eur(have, 0, { signed: have < 0 }), `Oltre la scorta di ${eur(app.ledgerLiq.scorta / 100, 0)} (The Ledger)`)}${need > 0.5 ? row('Da investire per completare il budget', eur(need, 0)) + row(gap < 0 ? 'Liquidità mancante' : 'Liquidità in avanzo', eur(gap, 0, { signed: true }), '', 'tot') : ''}</div>`;
+  const tot = (v, end) => row(`Liquidità ${v < 0 ? 'mancante' : 'in avanzo'}${end}`, eur(v, 0, { signed: true }), '', 'tot');
+  let h = row('Disponibile per investimenti', eur(have, 0, { signed: have < 0 }), `Oltre la scorta di ${eur(app.ledgerLiq.scorta / 100, 0)} (The Ledger)`);
+  if (need > 0.5) {
+    h += row('Da investire per completare il budget', eur(need, 0)) + tot(gap, '');
+    if (rows.length && gap < 0 && S.over.length + S.out.length) h += `<div class="sep"></div>`
+      + (S.over.length ? row('Eccedenze sul previsto', eur(sum(S.over), 0, { signed: true }), names(S.over)) : '')
+      + (S.out.length ? row('Titoli fuori dal budget', eur(sum(S.out), 0, { signed: true }), names(S.out)) : '')
+      + tot(gap + sum(S.over) + sum(S.out), ' vendendoli');
+  }
+  return `<div class="liq n">${h}</div>`;
 }
 
 async function refreshAll(manual) {
@@ -1523,7 +1539,8 @@ const INFO = {
     <p><strong>Peso del fondo</strong>: quanto il fondo ha investito in ogni titolo «nel budget» (azioni del fondo × prezzo d'ingresso), in percentuale sul totale. È il riferimento e resta sempre visibile.</p>
     <p><strong>Peso tuo</strong>: con «Modifica pesi» fissi la percentuale dei titoli che vuoi. Gli altri si dividono il resto in proporzione al fondo, così il totale è sempre 100%.</p>
     <p>A destra di ogni titolo leggi la differenza dal previsto di quel titolo, in percentuale e in euro: <strong>−</strong> quanto manca, <strong>+</strong> quanto sei oltre. In fondo c'è la stessa differenza per tutto il budget.</p>
-    <p><strong>Liquidità mancante</strong>, in cima alla pagina: i soldi disponibili (conto titoli e conto corrente, oltre la scorta) meno la somma di quanto manca a ogni titolo. I titoli oltre il previsto non la riducono, perché per usare quei soldi dovresti prima vendere.</p>
+    <p><strong>Liquidità mancante</strong>, in cima alla pagina: i soldi disponibili (conto titoli e conto corrente, oltre la scorta) meno la somma di quanto manca a ogni titolo.</p>
+    <p><strong>Vendendoli</strong>: lo stesso conto se vendessi la parte oltre il previsto e i titoli fuori dal budget. È una stima ai prezzi di oggi, prima di tasse e commissioni, quindi non coincide con lo scostamento delle barre, che è calcolato su quanto hai speso.</p>
     <p>La fascia chiara è il <strong>previsto</strong>, cioè la tua quota per quel titolo. La barra blu è l'<strong>investito</strong>: quanto hai speso finora, commissioni comprese. La parte rossa è quanto hai investito oltre il previsto. Il segno arancione, quando c'è, è il livello che avresti con il peso del fondo.</p>`,
   sconto: () => `<h2>Distanza dall'ingresso</h2>
     <p>Quanto il prezzo di oggi è lontano dal prezzo d'ingresso stimato del fondo. In verde (−) oggi costa meno di quanto l'ha pagato il fondo; in rosso (+) costa di più.</p>
