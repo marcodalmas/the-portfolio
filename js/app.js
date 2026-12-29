@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.4.2';
+const VERSION = '2.5.0';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -36,7 +36,7 @@ const sign = (v) => (v > 0.0049 ? '+' : v < -0.0049 ? '−' : '');
 const eur = (v, d = 2, { signed = false, mask = true } = {}) => (mask && app.hide ? MASK : v == null ? '—' : (signed ? sign(v) : v < 0 ? '−' : '') + fmt(Math.abs(v), d) + ' €');
 const cur = (v, ccy, d = 2, { signed = false, mask = false } = {}) => (mask && app.hide ? MASK : v == null ? '—' : (signed ? sign(v) : v < 0 ? '−' : '') + fmt(Math.abs(v), d) + ' ' + sym(ccy));
 const sym = (c) => ({ USD: '$', EUR: '€', GBP: '£', CHF: 'CHF' }[c] || c || '');
-const pct = (v, d = 2, signed = true) => (v == null || !Number.isFinite(v) ? '—' : (signed ? sign(v) : '') + fmt(Math.abs(v) * 100, d) + '%');
+const pct = (v, d = 2, signed = true) => (v == null || !Number.isFinite(v) ? '—' : (signed ? (v > 0.00005 ? '+' : v < -0.00005 ? '−' : '') : '') + fmt(Math.abs(v) * 100, d) + '%');
 const cls = (v) => (v > 0.0049 ? 'up' : v < -0.0049 ? 'down' : '');
 const arrow = (v) => (v > 0.0049 ? '▲ ' : v < -0.0049 ? '▼ ' : '');
 // per le variazioni percentuali (frazioni): soglia 0,005%
@@ -468,7 +468,8 @@ async function backgroundUpdates(held) {
     const alpha = (async () => {
       await M.updateBench(); refresh();
       await M.updateFundamentals(held, refresh);
-      await M.updateHistory(held, pastTickers(), refresh);
+      await M.updateHistory(held, pastTickers(), refresh, opps);
+      await M.updateReturns([...app.state.opp.values()].sort((a, b) => (b.budget ? 1 : 0) - (a.budget ? 1 : 0)).map((o) => o.ticker).filter((t) => !held.includes(t)), refresh);
     })().catch(() => {});
     await Promise.all([finn, alpha]);
     await BI.tick().catch(() => {});
@@ -583,6 +584,7 @@ function render() {
   let html, active = '#/';
   if (!parts.length) html = viewPortfolio();
   else if (parts[0] === 't') html = viewTitle(decodeURIComponent(parts[1]));
+  else if (parts[0] === 'rendimenti') html = viewReturns();
   else if (parts[0] === 'opportunita') { active = '#/opportunita'; html = parts[1] === 'pesi' ? viewWeights() : parts[1] === 'titoli' ? viewPick() : parts[1] ? viewOppDetail(decodeURIComponent(parts[1])) : viewOpps(params.get('f') || 'tutte', params.get('o') || 'sconto'); }
   else if (parts[0] === 'investitori') { active = '#/investitori'; html = BI.view(parts, params); }
   else if (parts[0] === 'dividendi') { active = '#/dividendi'; html = viewDividends(params.get('p') || (params.get('y') ? 'y' + params.get('y') : 'y' + thisYear()), params.get('da') || '', params.get('a') || '', params.get('t') || ''); }
@@ -746,7 +748,7 @@ function viewPortfolio() {
       ${(() => { const dep = res.deposits.reduce((a, d) => a + d.amount, 0); const tot = v.value + app.cash - dep; return `<div><div class="lbl">P/L totale</div><div class="v ${cls(tot)}">${eur(tot, 2, { signed: true })}</div><div class="s">su ${app.hide ? '•••' : fmt(dep, 0)} versati</div></div>`; })()}
     </div></header>
   <div class="pad wrap">${trendBlock()}<div class="cols one"><section>
-    <div class="sechead"><h2 class="sec">Posizioni</h2><span class="n muted" style="font-size:13.5px">${v.rows.length} titoli</span></div>
+    <div class="sechead"><h2 class="sec">Posizioni</h2><a class="more" href="#/rendimenti">Rendimento annuo ›</a></div>
     <div class="tbl">
       <div class="tr pos head"><span>Titolo</span><span>12 mesi</span><span class="r">Prezzo</span><span class="r">Valore</span><span class="r">P/L lordo</span>
       <span class="r wide">PMC</span><span class="r wide">Costo LIFO</span><span class="r wide">P/L in valuta</span><span class="r wide">Dividendo annuo</span></div>
@@ -774,6 +776,89 @@ function viewPortfolio() {
       ${fy.taxable > 0.005 ? `<div class="kv"><span>Plusvalenze da tassare</span><strong>${eur(fy.taxable)}</strong></div><div class="kv"><span>Imposta stimata (26%)</span><strong>${eur(fy.tax)}</strong></div>` : ''}
     </a>
   </section></div>${analysisBlock()}</div>`;
+}
+
+// ---------- Rendimento medio annuo ----------
+// Due misure diverse: quanto un titolo ha reso a te (IRR in euro, con le date e gli importi dei tuoi movimenti)
+// e quanto ha reso in borsa (composto, dividendi reinvestiti, in dollari).
+const GOAL = 0.15; // riferimento per il conteggio in cima alla pagina
+const RET_Y = [1, 3, 5, 10];
+function titleReturn(isin) {
+  const res = app.res, s = res.secs.get(isin); if (!s) return null;
+  if ([...res.secs.values()].some((x) => x.renamedFrom === isin)) return null; // prosegue con il nuovo ISIN
+  const chain = []; for (let x = s; x; x = x.renamedFrom ? res.secs.get(x.renamedFrom) : null) chain.push(x);
+  const ids = new Set(chain.map((x) => x.isin)), fl = [];
+  let bought = 0, sold = 0, divs = 0;
+  for (const x of chain) {
+    for (const b of x.buys) { fl.push({ d: b.date, v: -b.costEur }); bought += b.costEur; }
+    for (const v of x.sales) { fl.push({ d: v.date, v: v.proceeds }); sold += v.proceeds; }
+  }
+  if (!bought) return null;
+  for (const m of app.state.mv.values()) if (m.kind === 'dividend' && ids.has(m.isin)) { const e = divInfo(m).netEur || 0; fl.push({ d: m.valueDate || m.date, v: e }); divs += e; }
+  const row = app.val.rows.find((x) => x.isin === isin), open = !!row;
+  if (open && row.mv == null) return null;
+  const mv = open ? row.mv : 0; if (open) fl.push({ d: M.today(), v: mv });
+  const first = chain.flatMap((x) => x.buys).map((b) => b.date).sort()[0];
+  const last = open ? M.today() : chain.flatMap((x) => x.sales).map((v) => v.date).sort().pop() || M.today();
+  const days = (new Date(last) - new Date(first)) / 86400000, gain = mv + sold + divs - bought;
+  return { open, first, last, days, bought, gain, divs, total: gain / bought, annual: days >= 365 ? xirr(fl) : null };
+}
+const retTxt = (x, d = 1) => (x == null ? '—' : pct(x, d));
+// Rendimento in borsa a 10 anni; se il titolo è quotato da meno, da quando c'è.
+const bestReturn = (tk) => { const t = M.annualReturn(tk, 10); if (t) return { ...t, full: true }; const l = M.annualReturn(tk, null); return l ? { ...l, full: false } : null; };
+const yearsTxt = (y) => (y >= 9.75 ? '10 anni' : fmt(y, 1).replace(/,0$/, '') + (y < 1.05 ? ' anno' : ' anni'));
+function mineLine(t) {
+  if (!t) return '';
+  return t.annual != null ? `<strong class="${clsP(t.annual)}">${pct(t.annual, 1)}</strong> annuo` : `<strong class="${clsP(t.total)}">${pct(t.total, 1)}</strong> in totale`;
+}
+// Scheda nella pagina di un titolo: i periodi a confronto con l'S&P 500 e, se lo hai avuto, il tuo risultato.
+function returnsCard(tk, isin) {
+  const mine = isin ? titleReturn(isin) : null;
+  const info = `<button type="button" class="iconbtn sm" data-info="rendimento" aria-label="Come si calcola">${ICON.info}</button>`;
+  const rows = tk ? RET_Y.map((y) => [y, M.annualReturn(tk, y), M.annualReturn('SPY', y)]) : [];
+  const has = rows.some((x) => x[1]), l = tk && !M.annualReturn(tk, 10) ? M.annualReturn(tk, null) : null;
+  const extra = l && !RET_Y.some((y) => Math.abs(l.years - y) < 0.1) ? [['da ' + monthY(l.from), l, M.annualReturn('SPY', l.years)]] : [];
+  const line = (n, a, b) => `<div class="rr"><span>${n}</span><span class="${a ? clsP(a.r) : 'muted'}"><strong>${retTxt(a && a.r)}</strong></span><span>${retTxt(b && b.r)}</span></div>`;
+  return `<section class="card"><div class="trend-h"><div class="ct">Rendimento medio annuo</div>${info}</div>
+    ${mine ? `<div class="kv"><span>A te, dal ${dShort(mine.first)}${mine.open ? '' : ` al ${dShort(mine.last)}`}</span><span>${mineLine(mine)}</span></div>
+    ${mine.annual != null ? `<div class="kv"><span>Guadagno, dividendi inclusi</span><span class="${cls(mine.gain)}"><strong>${eur(mine.gain, 0, { signed: true })}</strong></span></div>` : ''}
+    ${mine.annual == null ? '<p class="note" style="margin:6px 0 0">Meno di un anno: mostro il risultato totale, perché annualizzarlo darebbe un numero fuorviante.</p>' : ''}` : ''}
+    ${has ? `<div class="rr rh"><span>In borsa</span><span>${esc(tk)}</span><span>S&amp;P 500</span></div>
+    ${rows.filter((x) => x[1]).map(([y, a, b]) => line(y === 1 ? '1 anno' : y + ' anni', a, b)).join('')}${extra.map((x) => line(...x)).join('')}`
+    : `<p class="note">${retWait()}</p>`}</section>`;
+}
+const monthY = (d) => new Date(d + 'T12:00:00').toLocaleDateString('it-IT', { month: 'short', year: 'numeric' });
+const retWait = () => (M.keys().alphavantage ? 'Lo storico di questo titolo non è ancora arrivato: si scarica da solo, poco alla volta, con le 25 richieste gratuite al giorno.' : 'Per lo storico serve la chiave Alpha Vantage: impostala in Altro → Impostazioni.');
+function viewReturns() {
+  const all = [...app.res.secs.keys()].map((isin) => ({ isin, t: titleReturn(isin), i: secInfo(isin), s: app.res.secs.get(isin) })).filter((x) => x.t);
+  const key = (x) => (x.t.annual != null ? 1000 + x.t.annual : x.t.total);
+  const row = (x) => `<a class="row rmine" href="#/t/${encodeURIComponent(x.isin)}"><div class="w"><div class="t1">${esc(x.i.ticker || x.i.name || x.s.name)}</div><div class="t2">${x.t.open ? 'dal ' + dShort(x.t.first) : `${dShort(x.t.first)} – ${dShort(x.t.last)}`}</div></div>
+    <div class="amt"><span class="${clsP(x.t.annual ?? x.t.total)}">${pct(x.t.annual ?? x.t.total, 1)}</span><small>${x.t.annual != null ? 'annuo' : 'in totale'} · ${eur(x.t.gain, 0, { signed: true })}</small></div></a>`;
+  const sorted = (l) => l.sort((a, b) => key(b) - key(a)).map(row).join('');
+  const open = all.filter((x) => x.t.open), closed = all.filter((x) => !x.t.open);
+  const held = new Set(app.res.positions.map((p) => p.ticker).filter(Boolean));
+  const tks = [...new Set([...held, ...app.state.opp.keys()])], st = M.returnsStatus([...tks, 'SPY']);
+  const mk = tks.map((tk) => ({ tk, b: bestReturn(tk), v: RET_Y.map((y) => M.annualReturn(tk, y)) })).filter((x) => x.b);
+  mk.sort((a, b) => (b.b.full - a.b.full) || b.b.r - a.b.r);
+  const cell = (a, k) => `<span class="${a ? clsP(a.r) : 'muted'} ${k === 3 ? 'k' : ''}">${a ? pct(a.r, 1) : '—'}</span>`;
+  const isinOf = (tk) => app.res.positions.find((p) => p.ticker === tk)?.isin;
+  const full = mk.filter((x) => x.b.full), good = full.filter((x) => x.b.r >= GOAL).length;
+  const spy = RET_Y.map((y) => M.annualReturn('SPY', y));
+  return `<header class="hero"><a class="back" href="#/">${ICON.back}Portafoglio</a><h1>Rendimento annuo</h1></header>
+  <div class="pad wrap"><div class="cols rev">
+  <section class="side-col"><div class="sechead"><h2 class="sec">A te</h2><button type="button" class="iconbtn sm" data-info="rendimento" aria-label="Come si calcola">${ICON.info}</button></div>
+    <p class="note" style="margin:0 0 4px">In euro, con dividendi netti, commissioni e cambio. Prima dell'imposta sulle plusvalenze. Sotto l'anno mostro il totale, non annualizzato.</p>
+    <div class="card list rlist">${sorted(open) || '<p class="note">Nessun titolo in portafoglio.</p>'}</div>
+    ${closed.length ? `<details class="rclosed"><summary>Venduti (${closed.length})</summary><div class="card list">${sorted(closed)}</div></details>` : ''}
+  </section>
+  <section><div class="sechead"><h2 class="sec">In borsa</h2></div>
+    <p class="note" style="margin:0 0 10px">Media annua composta in dollari, dividendi reinvestiti. ${full.length ? `Su 10 anni <strong>${good} ${good === 1 ? 'titolo' : 'titoli'} su ${full.length}</strong> ${good === 1 ? 'ha reso' : 'hanno reso'} almeno il ${fmt(GOAL * 100, 0)}% l'anno.` : ''}</p>
+    ${mk.length ? `<div class="rt"><div class="rtr rth"><span>Titolo</span><span>1 anno</span><span>3 anni</span><span>5 anni</span><span class="k">10 anni</span></div>
+    ${spy.some(Boolean) ? `<div class="rtr rts"><span>S&amp;P 500</span>${spy.map(cell).join('')}</div>` : ''}
+    ${mk.map((x) => `<a class="rtr" href="${held.has(x.tk) ? '#/t/' + encodeURIComponent(isinOf(x.tk)) : '#/opportunita/' + encodeURIComponent(x.tk)}"><span><strong>${esc(x.tk)}</strong>${held.has(x.tk) ? '<i class="dot-b" title="In portafoglio"></i>' : ''}</span>${x.v.map(cell).join('')}</a>`).join('')}</div>
+    <p class="note"><i class="dot-b" style="margin:0 6px 0 0"></i>In portafoglio. Il trattino indica che il titolo non era ancora quotato, o non lo era per tutto il periodo.</p>` : ''}
+    ${st.have < st.total ? `<p class="note">${M.keys().alphavantage ? `Storico scaricato per ${st.have} serie su ${st.total}. Il resto arriva da solo nei prossimi giorni.` : retWait()}</p>` : ''}
+  </section></div></div>`;
 }
 
 // Tracciato degli ultimi 12 mesi con il prezzo medio di carico tratteggiato.
@@ -897,7 +982,7 @@ function viewTitle(isin) {
     <span class="n ${clsP(r.dayPct)}" style="font-size:15px;font-weight:600">${arrowP(r.dayPct)}${cur(q.prevClose ? r.price - q.prevClose : null, ccy, 2, { signed: true })} (${pct(r.dayPct)})</span></div>` : ''}
     ${f && f.target ? `<div class="meta-line">Obiettivo analisti 12 mesi ${cur(f.target, ccy)}${r && r.price ? ' · ' + pct(f.target / r.price - 1, 1) : ''}${f.ratingBuy != null ? ` · ${f.ratingBuy} compra, ${f.ratingHold || 0} tieni, ${f.ratingSell || 0} vendi` : ''}</div>` : ''}
     </header>`;
-  if (!r) return head + `<div class="pad wrap"><div class="card"><p style="margin:0">Posizione chiusa.</p></div>${movesForIsin(isin)}</div>`;
+  if (!r) return head + `<div class="pad wrap"><div class="card"><p style="margin:0">Posizione chiusa.</p></div>${returnsCard(info.ticker, isin)}${movesForIsin(isin)}</div>`;
   const plNet = r.pl > 0 ? r.pl * (1 - TAX) : r.pl;
   const fxEffect = r.plPct != null && r.plLocalPct != null ? (r.plPct - r.plLocalPct) * 100 : null;
   const dps = expDivPerShare(info.ticker); const expYear = dps ? dps * r.qty : null;
@@ -939,6 +1024,7 @@ function viewTitle(isin) {
       <div class="kv"><span>Obiettivo</span><strong>${f && f.target ? cur(f.target, ccy) : '—'}</strong></div>
     </div>
   </section>
+  ${returnsCard(info.ticker, isin)}
   ${!f ? `<p class="note" style="">Dividendi e valutazione arrivano da Alpha Vantage: imposta la chiave in Altro → Impostazioni.</p>` : ''}
   <section class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><div class="ct">${esc(hedge.fund || 'Fondo seguito')}</div>
@@ -1556,6 +1642,12 @@ const INFO = {
   sconto: () => `<h2>Distanza dall'ingresso</h2>
     <p>Quanto il prezzo di oggi è lontano dal prezzo d'ingresso stimato del fondo. In verde (−) oggi costa meno di quanto l'ha pagato il fondo; in rosso (+) costa di più.</p>
     <p>Tocca un titolo per i dettagli: quota della società in mano al fondo, minimo e massimo dell'anno, P/E, il tuo obiettivo e quanto investire al prossimo crollo.</p>`,
+  rendimento: () => `<h2>Rendimento medio annuo</h2>
+    <p><strong>A te</strong>: il tasso annuo che hanno reso i soldi messi in quel titolo (IRR), in euro. Conta la data e l'importo di ogni acquisto e vendita, i dividendi netti, le commissioni e il cambio. Non toglie l'imposta sulle plusvalenze.</p>
+    <p>Se è passato meno di un anno dal primo acquisto vedi il <strong>risultato totale</strong>, cioè il guadagno diviso per tutto quello che hai speso in acquisti. Annualizzare pochi mesi darebbe numeri fuorvianti.</p>
+    <p><strong>In borsa</strong>: la crescita media annua composta del titolo, in dollari e con i dividendi reinvestiti, chiunque lo abbia comprato e quando. Accanto trovi l'S&P 500 negli stessi periodi.</p>
+    <p>È un dato sul passato, non una previsione. Un rendimento alto può voler dire che il titolo è già caro: guardalo insieme alla distanza dal prezzo del fondo.</p>
+    <p class="note">Storico: Alpha Vantage, aggiornato ogni settimana per i titoli in portafoglio e ogni mese per gli altri.</p>`,
   arrivo: () => `<h2>Dividendi in arrivo</h2>
     <p>Le date annunciate (stacco e pagamento) arrivano da Alpha Vantage. Quando mancano, l'app stima il prossimo pagamento dai dividendi che hai già ricevuto: stessa cadenza e stesso importo per azione dell'ultimo, per le azioni che hai oggi. Le righe stimate sono segnate «stima».</p>
     <p class="note">${avStatusHtml()}</p>`,
@@ -2185,8 +2277,9 @@ function viewOpps(f, order) {
     <a class="btn block" href="#/altro/importa">Importa la lista</a><a class="btn light block" href="#/opportunita/nuovo">Aggiungi un titolo</a></div></div>`;
   const under = list.filter((x) => x.c.disc != null && x.c.disc > 0).length;
   const br = budgetRows(); const tot = app.state.cfg.budget || 0; const inv = br.reduce((a, x) => a + x.c.invested, 0);
+  const retKey = (t) => { const b = bestReturn(t); return b ? b.r + (b.full ? 100 : 0) : -999; }; // chi non ha 10 anni di storia va dopo gli altri
   let rows = list.filter(({ o, c }) => f === 'sconto' ? c.disc > 0 : f === 'budget' ? o.budget : f === 'miei' ? !!c.pos : true);
-  rows.sort((a, b) => order === 'nome' ? a.o.ticker.localeCompare(b.o.ticker) : order === 'fondo' ? (b.c.fundBets || 0) - (a.c.fundBets || 0) : (b.c.disc ?? -9) - (a.c.disc ?? -9));
+  rows.sort((a, b) => order === 'nome' ? a.o.ticker.localeCompare(b.o.ticker) : order === 'fondo' ? (b.c.fundBets || 0) - (a.c.fundBets || 0) : order === 'rendimento' ? retKey(b.o.ticker) - retKey(a.o.ticker) : (b.c.disc ?? -9) - (a.c.disc ?? -9));
   const maxD = Math.min(0.5, Math.max(0.05, ...rows.map((x) => Math.abs(x.c.disc || 0)))); // oltre il 50% la barra resta piena
   const items = rows.map(({ o, c }) => {
     const w = c.disc == null ? 0 : Math.min(50, Math.max(0.5, Math.abs(c.disc) / maxD * 50));
@@ -2195,11 +2288,11 @@ function viewOpps(f, order) {
       <span class="hb div" aria-hidden="true"><i class="${c.disc < 0 ? 'neg' : 'pos'}" style="${c.disc < 0 ? `right:50%;width:${w}%` : `left:50%;width:${w}%`}"></i><em></em></span>
       <span class="pct ${c.disc > 0 ? 'up' : c.disc < 0 ? 'down' : ''}">${c.disc == null ? '—' : (c.disc > 0 ? '−' : '+') + fmt(Math.abs(c.disc) * 100, 1) + '%'}</span></div>
       <div class="l3"><span><strong>${c.price != null ? cur(c.price, 'USD') : '—'}</strong> <span class="${clsP(c.dayPct)}">${c.dayPct != null ? arrowP(c.dayPct) + pct(Math.abs(c.dayPct), 1, false) : ''}</span></span><span>${o.entry ? `ingresso ${cur(o.entry, 'USD')}${o.year ? `, ${esc([o.quarter, o.year].filter(Boolean).join(' '))}` : ''}` : esc(o.fund || '')}</span></div>
-      ${c.invested ? `<div class="l3"><span class="mine">Hai investito ${eur(c.invested, 0)}</span></div>` : ''}
+      ${(() => { const b = bestReturn(o.ticker); return b || c.invested ? `<div class="l3"><span>${b ? `${b.full ? 'In 10 anni' : `In ${yearsTxt(b.years)}`} <strong class="${clsP(b.r)}">${pct(b.r, 1)}</strong> annuo` : ''}</span>${c.invested ? `<span class="mine">Hai investito ${eur(c.invested, 0)}</span>` : ''}</div>` : ''; })()}
     </a>${app.oppEdit ? `<button type="button" class="opp-x" data-del="${esc(o.ticker)}" aria-label="Togli ${esc(o.ticker)} dalla lista" title="Togli dalla lista">${ICON.trash}</button>` : ''}</div>`;
   }).join('');
   const fs = [['tutte', 'Tutte'], ['sconto', 'Sotto l\'ingresso'], ['budget', 'Nel budget'], ['miei', 'In portafoglio']];
-  const os = [['sconto', 'Sconto'], ['fondo', 'Peso del fondo'], ['nome', 'Nome']];
+  const os = [['sconto', 'Sconto'], ['rendimento', 'Rendimento 10 anni'], ['fondo', 'Peso del fondo'], ['nome', 'Nome']];
   const qs = (ff, oo) => `#/opportunita?f=${ff}&o=${oo}`;
   return head + `<div class="stats">
       <div><div class="lbl">Sotto l'ingresso</div><div class="v">${under} su ${list.length}</div><div class="s">titoli seguiti</div></div>
@@ -2271,7 +2364,7 @@ function viewOppDetail(tk) {
     ${isNew ? '' : '<button type="button" class="btn light block" id="opp-del">Togli dalla lista</button>'}
     <div class="err" id="opp-err"></div>
   </form>`;
-  return head + `<div class="pad wrap narrow">${vals}${form}</div>`;
+  return head + `<div class="pad wrap narrow">${vals}${isNew ? '' : returnsCard(o.ticker, c.pos ? c.pos.isin : null)}${form}</div>`;
 }
 function wireOpps(tk) {
   const ed = $('#opp-edit'); if (ed) ed.onclick = () => { app.oppEdit = !app.oppEdit; app._keepScroll = true; render(); };

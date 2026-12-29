@@ -439,3 +439,14 @@ html { scroll-padding-top: var(--hb, 0px); }
 @media (min-width: 900px) { .liq { max-width: 760px; } }
 .cb-prev.tall { position: static; }
 .liq > .sep { padding: 0; margin: 6px 0; border-top: 1px solid var(--line2); }
+
+/* Rendimento medio annuo */
+.rr { display: grid; grid-template-columns: minmax(0, 1fr) 92px 92px; gap: 10px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line2); font-size: 15px; font-variant-numeric: tabular-nums; } .rr > :nth-child(n+2) { text-align: right; } .rr:last-child { border-bottom: 0; }
+.rr.rh { color: var(--muted); font-size: 13.5px; padding-top: 14px; }
+.rtr { display: grid; grid-template-columns: minmax(0, 1.15fr) repeat(4, minmax(0, 1fr)); gap: 6px; align-items: baseline; padding: 11px 0; border-bottom: 1px solid var(--line2); color: var(--ink); font-size: 14.5px; font-variant-numeric: tabular-nums; } .rtr > :nth-child(n+2) { text-align: right; } a.rtr:hover { color: var(--ink); }
+.rtr .k { font-weight: 700; } .rth { color: var(--muted); font-size: 13px; } .rth .k { color: var(--ink); } .rts { border-bottom: 1px solid var(--edge); } .rtr .up { color: var(--up); } .rtr .down { color: var(--down); }
+.rtr .dot-b { margin-left: 6px; } i.dot-b { font-style: normal; }
+.rmine small { white-space: nowrap; }
+.rclosed { margin-top: 10px; } .rclosed summary { color: var(--blue); font-size: 15px; min-height: 44px; display: flex; align-items: center; cursor: pointer; list-style: none; } .rclosed summary::-webkit-details-marker { display: none; } .rclosed .card { border-top: 1px solid var(--line2); padding-top: 0; }
+@media (max-width: 374px) { .rtr { font-size: 13px; gap: 4px; } }
+.card.rlist { margin-top: 6px; border-top: 0; padding-top: 0; }

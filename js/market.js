@@ -277,22 +277,77 @@ export async function updateFundamentals(symbols, onProgress) {
 let hist = load('hist', {}); // symbol → { fetched, w: [[data, chiusura], ...] } dal 2024
 export function getSeries(sym) { return (hist[sym] || {}).w || null; }
 export function historyStatus(symbols) { const s = [...new Set(symbols.filter(Boolean))]; return { have: s.filter((x) => hist[x]).length, total: s.length }; }
+// Storico rettificato per dividendi e frazionamenti, ultimi 10 anni: serve al rendimento annuo in borsa.
+let tret = load('tret', {}); // symbol → { fetched, w: [[data, chiusura rettificata], ...], c: ultima chiusura vera }
+const TEN = Math.round(365.25 * 10) + 21;
+let adjOff = load('adjoff', 0); // se la chiave non può scaricare la serie rettificata, si riprova dopo 30 giorni
+const canAdj = () => Date.now() - adjOff > 30 * 24 * 3600 * 1000;
+function keepReturns(sym, ts) {
+  const from = addDays(today(), -TEN);
+  const rows = Object.entries(ts).filter(([d]) => d >= from).map(([d, v]) => [d, n(v['5. adjusted close']), n(v['4. close'])]).filter((x) => x[1] > 0).sort((a, b) => a[0].localeCompare(b[0]));
+  tret[sym] = { fetched: Date.now(), w: rows.map(([d, v]) => [d, Number(v.toPrecision(6))]), c: rows.length ? rows[rows.length - 1][2] : null };
+  save('tret', tret);
+}
+// Serie settimanale: rettificata se possibile (contiene anche le chiusure vere), altrimenti quella semplice.
+async function weekly(sym, plainToo) {
+  if (canAdj()) {
+    const j = await av('TIME_SERIES_WEEKLY_ADJUSTED', sym).catch(() => null);
+    const ts = j && j['Weekly Adjusted Time Series'];
+    if (ts) return { ts, adjusted: true };
+    if (j) return { ts: null }; // simbolo non trovato
+    if ((avStatusV || {}).kind === 'premium') { adjOff = Date.now(); save('adjoff', adjOff); } else return null;
+  }
+  if (!plainToo) return null;
+  const j = await av('TIME_SERIES_WEEKLY', sym).catch(() => null);
+  return j ? { ts: j['Weekly Time Series'] || null } : null;
+}
+const avStop = () => avLeft() <= 0 || Date.now() < avBlockedUntil;
 // held: titoli in portafoglio (si aggiornano ogni settimana); past: titoli venduti (si scaricano una volta sola).
-export async function updateHistory(held, past, onProgress) {
+export async function updateHistory(held, past, onProgress, watch = []) {
   const todo = [];
-  for (const s of new Set(held)) if (s && (!hist[s] || Date.now() - hist[s].fetched > 6 * 24 * 3600 * 1000)) todo.push(s);
+  for (const s of new Set(held)) if (s && (!hist[s] || Date.now() - hist[s].fetched > 6 * 24 * 3600 * 1000 || (!tret[s] && canAdj()))) todo.push(s);
   for (const s of new Set(past)) if (s && !hist[s] && !held.includes(s)) todo.push(s);
   for (const s of todo) {
-    const j = await av('TIME_SERIES_WEEKLY', s).catch(() => null);
-    if (!j) { if (avLeft() <= 0 || Date.now() < avBlockedUntil) break; continue; }
-    const ts = j['Weekly Time Series'];
-    if (ts) {
-      const w = Object.entries(ts).filter(([d]) => d >= '2024-01-01').map(([d, v]) => [d, n(v['4. close'])]).filter((x) => x[1] != null).sort((a, b) => a[0].localeCompare(b[0]));
+    const j = await weekly(s, true);
+    if (!j) { if (avStop()) break; continue; }
+    if (j.ts) {
+      const w = Object.entries(j.ts).filter(([d]) => d >= '2024-01-01').map(([d, v]) => [d, n(v['4. close'])]).filter((x) => x[1] != null).sort((a, b) => a[0].localeCompare(b[0]));
       hist[s] = { fetched: Date.now(), w };
+      if (j.adjusted && (held.includes(s) || watch.includes(s))) keepReturns(s, j.ts);
     } else hist[s] = { fetched: Date.now(), w: [] }; // simbolo non trovato: non riprovare ogni volta
     save('hist', hist);
     onProgress && onProgress();
   }
+}
+// Titoli seguiti ma non posseduti: basta un aggiornamento al mese, il prezzo di oggi arriva dalle quotazioni.
+export async function updateReturns(symbols, onProgress) {
+  for (const s of new Set(symbols)) {
+    if (!s || (tret[s] && Date.now() - tret[s].fetched < 28 * 24 * 3600 * 1000)) continue;
+    if (!canAdj()) return;
+    const j = await weekly(s, false);
+    if (!j) { if (avStop()) return; continue; }
+    if (j.ts) keepReturns(s, j.ts); else { tret[s] = { fetched: Date.now(), w: [], c: null }; save('tret', tret); }
+    onProgress && onProgress();
+  }
+}
+export function returnsStatus(symbols) { const s = [...new Set(symbols.filter(Boolean))]; return { have: s.filter((x) => tret[x]).length, total: s.length }; }
+// Rendimento medio annuo composto in borsa, dividendi reinvestiti, nella valuta del titolo.
+// years = null: da quando il titolo è quotato (al massimo 10 anni). Restituisce null se la storia non basta.
+export function annualReturn(sym, years) {
+  const t = tret[sym]; if (!t || !t.w || t.w.length < 2) return null;
+  const last = t.w[t.w.length - 1]; let end = last[1], endD = last[0];
+  const p = (quotes[sym] || {}).price;
+  if (p && t.c) { const f = p / t.c; if (f > 0.62 && f < 1.6 && today() > endD) { end *= f; endD = today(); } } // fuori da qui è più probabile un frazionamento
+  let a = null;
+  if (years == null) a = t.w[0];
+  else {
+    const from = addDays(endD, -Math.round(365.25 * years));
+    for (const x of t.w) { if (x[0] <= from) a = x; else break; }
+    if (!a && t.w[0][0] <= addDays(from, 7)) a = t.w[0];
+  }
+  if (!a) return null;
+  const yrs = (new Date(endD) - new Date(a[0])) / (365.25 * 86400000);
+  return yrs < 0.95 ? null : { r: Math.pow(end / a[1], 1 / yrs) - 1, from: a[0], years: yrs };
 }
 
 // ---------- Big Investors: prezzo medio per trimestre e frazionamenti ----------
@@ -318,13 +373,14 @@ export async function splitList(sym) {
 export function getBench() { return hist.__SPY || null; }
 export async function updateBench() {
   const b = hist.__SPY;
-  if (b && b.w && b.w.length && Date.now() - b.fetched < 6 * 24 * 3600 * 1000) return;
+  if (b && b.w && b.w.length && Date.now() - b.fetched < 6 * 24 * 3600 * 1000 && (tret.SPY || !b.adjusted)) return;
   let j = await av('TIME_SERIES_WEEKLY_ADJUSTED', 'SPY').catch(() => null);
   let ts = j && j['Weekly Adjusted Time Series'], adjusted = true;
   if (!ts) { j = await av('TIME_SERIES_WEEKLY', 'SPY').catch(() => null); ts = j && j['Weekly Time Series']; adjusted = false; }
   if (!ts) return;
   const w = Object.entries(ts).filter(([d]) => d >= '2024-01-01').map(([d, v]) => [d, n(v['5. adjusted close'] ?? v['4. close']), n(v['4. close'])]).filter((x) => x[1] != null).sort((a, b2) => a[0].localeCompare(b2[0]));
   hist.__SPY = { fetched: Date.now(), w, adjusted };
+  if (adjusted) keepReturns('SPY', ts);
   save('hist', hist);
 }
 
