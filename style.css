@@ -285,12 +285,12 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .pbars { display: grid; margin-top: 10px; }
 .pbr { display: block; color: var(--ink); padding: 11px 0; border-bottom: 1px solid var(--line2); } .pbr:last-child { border-bottom: 0; } a.pbr:hover { color: var(--ink); }
 .pbr .pt { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 16px; margin-bottom: 6px; } .pbr .pt strong { font-weight: 700; }
-.pbr .pt span { color: var(--muted2); font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; } .pbr .pt span.down { color: var(--down); font-weight: 600; }
+.pbr .pt span { color: var(--muted2); font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; } .pbr .pt b { color: var(--ink); font-weight: 700; }
 .ptrack { position: relative; height: 22px; }
 .ptrack i { position: absolute; left: 0; } .ptrack i.pa { top: 0; bottom: 0; background: var(--c-1l); } .ptrack i.pb2 { top: 6px; bottom: 6px; background: var(--c-1); } .ptrack i.pov { top: 6px; bottom: 6px; background: var(--c-neg); }
 .ptrack .pmark { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--ink); }
 .ptrack .pref { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; background: var(--c-alt); box-shadow: 0 0 0 1.5px var(--paper); }
-.pv { display: flex; flex-wrap: wrap; gap: 4px; font-size: 13.5px; margin-top: 6px; font-variant-numeric: tabular-nums; } .pv span { color: var(--muted); } .pv .pw { margin-left: auto; } .pv .pw strong { color: var(--ink); }
+.pv { display: flex; flex-wrap: wrap; gap: 4px; font-size: 13.5px; margin-top: 6px; font-variant-numeric: tabular-nums; } .pv span { color: var(--muted); } .pv .pgap { margin-left: auto; color: var(--muted2); white-space: nowrap; } .pv .pgap.down { color: var(--down); font-weight: 600; }
 .range { margin: 14px 0 6px; }
 .range .track { position: relative; height: 6px; background: var(--line2); }
 .range .track i { position: absolute; top: 0; bottom: 0; background: var(--c-1l); }
@@ -409,7 +409,7 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .pk input { width: 22px; height: 22px; flex: none; accent-color: var(--c-1); } .pk .w { min-width: 0; display: grid; } .pk .n { font-size: 13px; color: var(--muted); } .pk .n:empty { display: none; }
 .pkg { margin-top: 24px; }
 /* Totale del budget, sotto le barre: come la riga di totale delle tabelle. */
-.pbr.ptot { border-top: 1px solid var(--edge); margin-top: -1px; } .ptot .pt { margin-bottom: 0; } .ptot .pt span { font-weight: 600; color: var(--ink); } .ptot .pt span.down { color: var(--down); } .ptot .pv { margin-top: 2px; }
+.pbr.ptot { border-top: 1px solid var(--edge); margin-top: -1px; } .ptot .pt { margin-bottom: 0; } .ptot .pv .pgap { font-weight: 600; color: var(--ink); } .ptot .pv .pgap.down { color: var(--down); } .ptot .pv { margin-top: 2px; }
 /* Testata bloccata, come in The Ledger. Scorrendo sale di pochi punti e il nome si rimpicciolisce, senza cambiare altezza alla pagina.
    Il testo resta sotto la fascia che iOS sfoca (circa 80 punti dal bordo). */
 html { scroll-padding-top: var(--hb, 0px); }

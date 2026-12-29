@@ -168,7 +168,7 @@ export function pairedBars(rows, { aName, bName, refName = '', total = null }) {
     const A = (r.a || 0) / max * 100, B = (r.b || 0) / max * 100;
     const over = B > A;
     return `<${r.href ? 'a' : 'div'} class="pbr" ${r.href ? `href="${r.href}"` : ''} title="${esc(aName)} ${esc(r.aText)} · ${esc(bName)} ${esc(r.bText)}">
-    <div class="pt"><strong>${esc(r.label)}</strong><span class="${over ? 'down' : ''}">${esc(r.note || '')}</span></div>
+    <div class="pt"><strong>${esc(r.label)}</strong>${r.pctText ? `<span class="pw"><b>${esc(r.pctText)}</b> · ${esc(r.refText)}</span>` : ''}</div>
     <div class="ptrack">
       <i class="pa" style="width:${A}%"></i>
       <i class="pb2" style="width:${Math.min(A, B)}%"></i>
@@ -176,9 +176,9 @@ export function pairedBars(rows, { aName, bName, refName = '', total = null }) {
       <span class="pmark" style="left:${A}%"></span>
       ${refName && r.ref != null && Math.abs(r.ref - (r.a || 0)) / max > 0.004 ? `<span class="pref" style="left:${r.ref / max * 100}%"></span>` : ''}
     </div>
-    <div class="pv">${esc(r.bText)} <span>su ${esc(r.aText)}</span>${r.pctText ? `<span class="pw"><strong>${esc(r.pctText)}</strong> · ${esc(r.refText)}</span>` : ''}</div>
+    <div class="pv">${esc(r.bText)} <span>su ${esc(r.aText)}</span>${r.note ? `<span class="pgap ${over ? 'down' : ''}">${esc(r.note)}</span>` : ''}</div>
   </${r.href ? 'a' : 'div'}>`;
-  }).join('')}${total ? `<div class="pbr ptot"><div class="pt"><strong>Totale</strong><span class="${total.over ? 'down' : ''}">${esc(total.note)}</span></div><div class="pv">${esc(total.bText)} <span>su ${esc(total.aText)}</span></div></div>` : ''}</div>`;
+  }).join('')}${total ? `<div class="pbr ptot"><div class="pt"><strong>Totale</strong></div><div class="pv">${esc(total.bText)} <span>su ${esc(total.aText)}</span><span class="pgap ${total.over ? 'down' : ''}">${esc(total.note)}</span></div></div>` : ''}</div>`;
 }
 
 /** Intervallo a 52 settimane con il prezzo attuale e il prezzo d'ingresso del fondo. */

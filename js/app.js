@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.4.1';
+const VERSION = '2.4.2';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -1549,7 +1549,7 @@ const INFO = {
   budget: () => `<h2>Come si divide il budget</h2>
     <p><strong>Peso del fondo</strong>: quanto il fondo ha investito in ogni titolo «nel budget» (azioni del fondo × prezzo d'ingresso), in percentuale sul totale. È il riferimento e resta sempre visibile.</p>
     <p><strong>Peso tuo</strong>: con «Modifica pesi» fissi la percentuale dei titoli che vuoi. Gli altri si dividono il resto in proporzione al fondo, così il totale è sempre 100%.</p>
-    <p>A destra di ogni titolo leggi la differenza dal previsto di quel titolo, in percentuale e in euro: <strong>−</strong> quanto manca, <strong>+</strong> quanto sei oltre. In fondo c'è la stessa differenza per tutto il budget.</p>
+    <p>Accanto al nome c'è il peso che hai dato al titolo, e quello del fondo. Sotto la barra leggi la differenza dal previsto di quel titolo, in percentuale e in euro: <strong>−</strong> quanto manca, <strong>+</strong> quanto sei oltre. In fondo c'è la stessa differenza per tutto il budget.</p>
     <p><strong>Liquidità mancante</strong>, in cima alla pagina: i soldi disponibili (conto titoli e conto corrente, oltre la scorta) meno la somma di quanto manca a ogni titolo.</p>
     <p><strong>Vendendoli</strong>: lo stesso conto se vendessi la parte oltre il previsto e i titoli fuori dal budget. È una stima ai prezzi di oggi, prima di tasse e commissioni, quindi non coincide con lo scostamento delle barre, che è calcolato su quanto hai speso.</p>
     <p>La fascia chiara è il <strong>previsto</strong>, cioè la tua quota per quel titolo. La barra blu è l'<strong>investito</strong>: quanto hai speso finora, commissioni comprese. La parte rossa è quanto hai investito oltre il previsto. Il segno arancione, quando c'è, è il livello che avresti con il peso del fondo.</p>`,
