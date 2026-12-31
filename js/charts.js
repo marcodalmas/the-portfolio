@@ -17,7 +17,8 @@ function niceTicks(min, max, count = 4) {
 
 // I colori sono variabili di style.css: così cambiano da soli con il tema chiaro o scuro.
 // Colori dei grafici: C.main è il soggetto (i tuoi soldi), C.alt il confronto, C.ref il riferimento neutro.
-export const C = { main: 'var(--c-1)', alt: 'var(--c-alt)', ref: 'var(--c-ref)', pos: 'var(--c-pos)', neg: 'var(--c-neg)', ink: 'var(--ink)', line: 'var(--c-line)' };
+// C.me e C.spx: le curve accese dei tuoi risultati e dell'S&P 500.
+export const C = { me: 'var(--c-me)', spx: 'var(--c-spx)', main: 'var(--c-1)', alt: 'var(--c-alt)', ref: 'var(--c-ref)', pos: 'var(--c-pos)', neg: 'var(--c-neg)', ink: 'var(--ink)', line: 'var(--c-line)' };
 const textW = (t, px = 6.9) => String(t).length * px;
 
 // Scala: griglia sottile, valori appoggiati sopra la linea a sinistra, linea dello zero più scura.

@@ -9,7 +9,7 @@ import { buildHistory, periodReturn, xirr, twr } from './history.js';
 import { sparkline, treemap, lineChart, wireCharts, barsH, pairedBars, rangeBar, barChart, donut, PALETTE, C } from './charts.js';
 import { bigInvestors } from './bigview.js';
 
-const VERSION = '2.5.0';
+const VERSION = '2.5.1';
 const app = { store: new Store(), sync: new Sync(), state: null, res: null, val: null, hide: localStorage.getItem('tp.hide') === '1', busy: false, lastUpdate: null };
 // Tutte le sincronizzazioni passano da qui: durante il cambio password si fermano, e se la password
 // è stata cambiata su un altro dispositivo si chiede quella nuova.
@@ -1590,13 +1590,13 @@ function trendChart(T, w, h) {
   return lineChart({
     xs: sel.map((p) => p.d), width: w, height: h, label: 'Valore del portafoglio, capitale versato e S&P 500 nel tempo',
     series: [
-      { name: 'Il tuo conto', values: sel.map((p) => p.total), color: C.main },
+      { name: 'Il tuo conto', values: sel.map((p) => p.total), color: C.me },
       { name: 'Versati', values: sel.map((p) => p.deposits), color: C.ref, dash: true },
-      ...(bench ? [{ name: 'S&P 500', values: bench.values, color: C.alt }] : []),
+      ...(bench ? [{ name: 'S&P 500', values: bench.values, color: C.spx }] : []),
     ],
     band: [0, 1], yfmt: kfmt, xfmt: (d) => { const [y, m] = d.split('-'); return MESI[Number(m) - 1] + (long ? " '" + y.slice(2) : ''); },
     capfmt: (i) => { const p = sel[i], it = (v, name, color, dash) => `<span class="cv"><b>${v}</b><span><i style="border-color:${color}${dash ? ';border-top-style:dotted' : ''}"></i>${name}</span></span>`;
-      return `<strong class="cd">${dShort(p.d)}</strong>${it(eur(p.total, 0), 'Il tuo conto', C.main)}${bench ? it(eur(bench.values[i], 0), 'S&amp;P 500', C.alt) : ''}${it(eur(p.deposits, 0) + (p.missing.length ? '*' : ''), 'Versati', C.ref, true)}`; },
+      return `<strong class="cd">${dShort(p.d)}</strong>${it(eur(p.total, 0), 'Il tuo conto', C.me)}${bench ? it(eur(bench.values[i], 0), 'S&amp;P 500', C.spx) : ''}${it(eur(p.deposits, 0) + (p.missing.length ? '*' : ''), 'Versati', C.ref, true)}`; },
   });
 }
 const periodChips = (key) => `<div class="chips seg" role="group" aria-label="Periodo">${PERIODS.map(([k]) => `<button type="button" class="chip ${k === key ? 'on' : ''}" data-period="${k}" aria-pressed="${k === key}">${k}</button>`).join('')}</div>`;
@@ -1873,13 +1873,13 @@ function cbData(spec) {
     const S = keep.map((i) => P[i]);
     const xs = S.map((p) => p.d);
     const pos = (p, isin) => p.pos[isin];
-    if (m.k === 'p.total') series.push({ name: 'Valore del conto', values: S.map((p) => p.total), color: C.main });
+    if (m.k === 'p.total') series.push({ name: 'Valore del conto', values: S.map((p) => p.total), color: C.me });
     if (m.k === 'p.split') series.push({ name: 'Titoli', values: S.map((p) => p.stocks), color: PALETTE[0] }, { name: 'Liquidità', values: S.map((p) => p.cash), color: PALETTE[3] });
-    if (m.k === 'p.vsdep') series.push({ name: 'Valore del conto', values: S.map((p) => p.total), color: C.main }, { name: 'Versati', values: S.map((p) => p.deposits), color: C.ref, dash: true });
+    if (m.k === 'p.vsdep') series.push({ name: 'Valore del conto', values: S.map((p) => p.total), color: C.me }, { name: 'Versati', values: S.map((p) => p.deposits), color: C.ref, dash: true });
     if (m.k === 'p.gain') series.push({ name: 'Guadagno', values: S.map((p) => p.total - p.deposits), color: C.pos, neg: C.neg });
     if (m.k === 'p.idx') {
-      series.push({ name: 'Il tuo portafoglio', values: keep.map((i) => idx[i]), color: C.main });
-      const b0 = cbSpy(S[0].d, true); if (b0) series.push({ name: 'S&P 500 in €', values: S.map((p) => { const v = cbSpy(p.d, true); return v ? v / b0 * 100 : null; }), color: C.alt });
+      series.push({ name: 'Il tuo portafoglio', values: keep.map((i) => idx[i]), color: C.me });
+      const b0 = cbSpy(S[0].d, true); if (b0) series.push({ name: 'S&P 500 in €', values: S.map((p) => { const v = cbSpy(p.d, true); return v ? v / b0 * 100 : null; }), color: C.spx });
       else notes.push('L\'S&P 500 compare quando arriva il suo storico da Alpha Vantage.');
       notes.push('Base 100 all\'inizio del periodo. Il portafoglio è misurato senza l\'effetto dei versamenti (TWR).');
     }
