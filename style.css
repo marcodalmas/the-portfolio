@@ -14,7 +14,7 @@
   /* Serie dei grafici e scala della mappa: palette verificate a parte per il chiaro e per lo scuro, anche per il daltonismo. */
   --s1: #1f6fb5; --s2: #e08a2c; --s3: #16958a; --s4: #c8443a; --s5: #8a63b8; --s6: #6f9a2f; --s7: #d873a8; --s8: #a35a26; --s0: #9a978f;
   --hp0: #dcebe3; --hp1: #b0d6c3; --hp2: #6bb193; --hp3: #1a7f5a; --hn0: #f6e0dd; --hn1: #edb9b3; --hn2: #de857c; --hn3: #b92d22; --h0: #ececea;
-  --c-1: #1f6fb5; --c-1l: #cfe0f0; --c-alt: #e08a2c; --c-ref: #8a8a8a; --c-pos: #1a7f5a; --c-neg: #c8382d; --c-me: #0a5cff; --c-spx: #f26500;
+  --c-1: #1f6fb5; --c-1l: #cfe0f0; --c-alt: #e08a2c; --c-ref: #8a8a8a; --c-pos: #1a7f5a; --c-neg: #c8382d; --c-me: #0084c7; --c-spx: #c98500;
   --serif: 'Newsreader', Georgia, 'Times New Roman', serif;
   --sans: 'Libre Franklin', -apple-system, 'Helvetica Neue', Arial, sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
@@ -30,7 +30,7 @@
   --up: #6cc596; --up-bg: #173027; --down: #f0877b; --down-bg: #3a201d;
   --warn: #e3b25f; --warn-bg: #2b2415; --raise: #151d1f; --fill: #212b2d; --blue-bg: #17293a; --on-c: #0f1516; --toast-a: #1a5f9e; --veil: rgba(0,0,0,.62);
   --band: .34; --grid: #263032; --axis: #7d898a; --c-1m: #2f5f8c; --c-line: #4d5a5c;
-  --c-1: #4b93d9; --c-1l: #1f3a54; --c-alt: #d08a35; --c-ref: #8a9596; --c-pos: #4fb388; --c-neg: #e0665a; --c-me: #1f8fff; --c-spx: #ff7a00;
+  --c-1: #4b93d9; --c-1l: #1f3a54; --c-alt: #d08a35; --c-ref: #8a9596; --c-pos: #4fb388; --c-neg: #e0665a; --c-me: #4cc9f0; --c-spx: #ffc53d;
   --s1: #4b93d9; --s2: #d08a35; --s3: #22a396; --s4: #e0665a; --s5: #a27fd6; --s6: #7ea63a; --s7: #d674a6; --s8: #a5642f; --s0: #7d898a;
   --hp0: #1b2d27; --hp1: #21483a; --hp2: #2b6b53; --hp3: #4fb388; --hn0: #33211f; --hn1: #5a2f2b; --hn2: #8a423b; --hn3: #e0786c; --h0: #212b2d;
 }
