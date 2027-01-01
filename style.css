@@ -14,7 +14,7 @@
   /* Serie dei grafici e scala della mappa: palette verificate a parte per il chiaro e per lo scuro, anche per il daltonismo. */
   --s1: #1f6fb5; --s2: #e08a2c; --s3: #16958a; --s4: #c8443a; --s5: #8a63b8; --s6: #6f9a2f; --s7: #d873a8; --s8: #a35a26; --s0: #9a978f;
   --hp0: #dcebe3; --hp1: #b0d6c3; --hp2: #6bb193; --hp3: #1a7f5a; --hn0: #f6e0dd; --hn1: #edb9b3; --hn2: #de857c; --hn3: #b92d22; --h0: #ececea;
-  --c-1: #1f6fb5; --c-1l: #cfe0f0; --c-alt: #e08a2c; --c-ref: #8a8a8a; --c-pos: #1a7f5a; --c-neg: #c8382d; --c-me: #0084c7; --c-spx: #c98500;
+  --c-1: #1f6fb5; --c-1l: #cfe0f0; --c-alt: #e08a2c; --c-ref: #8a8a8a; --c-pos: #1a7f5a; --c-neg: #c8382d; --c-me: #0084c7; --c-me-l: #cfe6f3; --c-spx: #c98500;
   --serif: 'Newsreader', Georgia, 'Times New Roman', serif;
   --sans: 'Libre Franklin', -apple-system, 'Helvetica Neue', Arial, sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
@@ -30,7 +30,7 @@
   --up: #6cc596; --up-bg: #173027; --down: #f0877b; --down-bg: #3a201d;
   --warn: #e3b25f; --warn-bg: #2b2415; --raise: #151d1f; --fill: #212b2d; --blue-bg: #17293a; --on-c: #0f1516; --toast-a: #1a5f9e; --veil: rgba(0,0,0,.62);
   --band: .34; --grid: #263032; --axis: #7d898a; --c-1m: #2f5f8c; --c-line: #4d5a5c;
-  --c-1: #4b93d9; --c-1l: #1f3a54; --c-alt: #d08a35; --c-ref: #8a9596; --c-pos: #4fb388; --c-neg: #e0665a; --c-me: #4cc9f0; --c-spx: #ffc53d;
+  --c-1: #4b93d9; --c-1l: #1f3a54; --c-alt: #d08a35; --c-ref: #8a9596; --c-pos: #4fb388; --c-neg: #e0665a; --c-me: #4cc9f0; --c-me-l: #1d4352; --c-spx: #ffc53d;
   --s1: #4b93d9; --s2: #d08a35; --s3: #22a396; --s4: #e0665a; --s5: #a27fd6; --s6: #7ea63a; --s7: #d674a6; --s8: #a5642f; --s0: #7d898a;
   --hp0: #1b2d27; --hp1: #21483a; --hp2: #2b6b53; --hp3: #4fb388; --hn0: #33211f; --hn1: #5a2f2b; --hn2: #8a423b; --hn3: #e0786c; --h0: #212b2d;
 }
@@ -268,7 +268,7 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .legend i { display: inline-block; width: 18px; border-top: 2.5px solid; }
 .legend i.box { width: 12px; height: 12px; border: 0; }
 .legend i.box.out { box-shadow: inset 0 0 0 1.5px var(--c-ref); } .legend i.box.in { background: var(--c-1); }
-.legend i.box.pa { background: var(--c-1l); } .legend i.box.pb2 { background: var(--c-1); } .legend i.box.pov { background: var(--c-neg); }
+.legend i.pill { width: 16px; height: 8px; border: 0; border-radius: 4px; } .legend i.pill.me { background: var(--c-me); } .legend i.pill.left { background: var(--c-me-l); } .legend i.pill.over { background: var(--c-neg); } .legend i.gem { width: 7px; height: 7px; border: 0; }
 .legend i.vmark { width: 3px; height: 14px; border: 0; background: var(--ink); } .legend i.vmark.ref { background: var(--c-alt); }
 .legend .mk { width: 11px; height: 11px; border-radius: 50%; } .legend .mk.buy { background: var(--c-pos); } .legend .mk.sell { border: 2.5px solid var(--c-neg); }
 .hbars { margin-top: 6px; }
@@ -282,15 +282,14 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .hb i { position: absolute; top: 0; bottom: 0; left: 0; }
 .hb.div em { position: absolute; left: 50%; top: -6px; bottom: -6px; border-left: 1px solid var(--ink); }
 .hb.div i.pos { background: var(--c-pos); } .hb.div i.neg { left: auto; background: var(--c-neg); }
-.pbars { display: grid; margin-top: 10px; }
-.pbr { display: block; color: var(--ink); padding: 11px 0; border-bottom: 1px solid var(--line2); } .pbr:last-child { border-bottom: 0; } a.pbr:hover { color: var(--ink); }
-.pbr .pt { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 16px; margin-bottom: 6px; } .pbr .pt strong { font-weight: 700; }
+.pbars { display: grid; margin-top: 10px; } .legend:has(+ .pbars) { gap: 5px 11px; letter-spacing: -.01em; } .legend:has(+ .pbars) span { gap: 5px; }
+.pbr { display: block; color: var(--ink); padding: 13px 0; border-bottom: 1px solid var(--line2); } .pbr:last-child { border-bottom: 0; } a.pbr:hover { color: var(--ink); }
+.pbr .pt { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 17px; } .pbr .pt strong { font-weight: 700; }
 .pbr .pt span { color: var(--muted2); font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; } .pbr .pt b { color: var(--ink); font-weight: 700; }
-.ptrack { position: relative; height: 22px; }
-.ptrack i { position: absolute; left: 0; } .ptrack i.pa { top: 0; bottom: 0; background: var(--c-1l); } .ptrack i.pb2 { top: 6px; bottom: 6px; background: var(--c-1); } .ptrack i.pov { top: 6px; bottom: 6px; background: var(--c-neg); }
-.ptrack .pmark { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--ink); }
-.ptrack .pref { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; background: var(--c-alt); box-shadow: 0 0 0 1.5px var(--paper); }
-.pv { display: flex; flex-wrap: wrap; gap: 4px; font-size: 13.5px; margin-top: 6px; font-variant-numeric: tabular-nums; } .pv span { color: var(--muted); } .pv .pgap { margin-left: auto; color: var(--muted2); white-space: nowrap; } .pv .pgap.down { color: var(--down); font-weight: 600; }
+.ptrack { position: relative; height: 10px; margin: 9px 5px 9px 0; }
+.ptrack i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; } .ptrack i.pa { background: var(--c-me-l); } .ptrack i.pb2 { background: var(--c-me); min-width: 4px; }
+.gem { display: inline-block; width: 7px; height: 7px; background: var(--c-spx); transform: rotate(45deg); } .ptrack .gem { position: absolute; top: 50%; margin: -3.5px 0 0 -3.5px; box-shadow: 0 0 0 1.5px var(--paper); }
+.pv { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: 14px; font-variant-numeric: tabular-nums; } .pv span { color: var(--muted); } .pv .pgap { margin-left: auto; color: var(--ink); font-size: 14.5px; font-weight: 600; white-space: nowrap; } .pv .pgap.down { color: var(--down); } .pout strong { font-size: 16px; margin-right: 4px; }
 .range { margin: 14px 0 6px; }
 .range .track { position: relative; height: 6px; background: var(--line2); }
 .range .track i { position: absolute; top: 0; bottom: 0; background: var(--c-1l); }
@@ -332,7 +331,7 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .wc label { display: flex; align-items: center; height: 46px; width: 86px; padding: 0 9px; border: 1px solid var(--edge); border-radius: 4px; background: var(--paper); }
 .wc input { width: 100%; min-width: 0; border: 0; outline: 0; background: none; text-align: right; font-size: 18px; color: var(--muted); } .wc label span { color: var(--muted); margin-left: 3px; }
 .wc label:focus-within { outline: 2px solid var(--blue); outline-offset: 1px; } .wr.pin .wc label { box-shadow: inset 0 0 0 1px var(--ink); border-color: var(--ink); } .wr.pin .wc input { color: var(--ink); font-weight: 700; }
-.wf { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 14.5px; color: var(--muted2); } .wf i { display: inline-block; width: 3px; height: 13px; background: var(--c-alt); margin-right: 7px; vertical-align: -1px; }
+.wf { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 14.5px; color: var(--muted2); } .wf i { display: inline-block; width: 7px; height: 7px; background: var(--c-spx); transform: rotate(45deg); margin: 0 9px 0 2px; vertical-align: 1px; }
 .wp { grid-column: 1 / -1; text-align: right; margin-top: -4px; }
 
 /* ---------- Grafici a scelta ---------- */
@@ -409,7 +408,7 @@ input[type=checkbox], input[type=radio] { width: 20px; height: 20px; flex: none;
 .pk input { width: 22px; height: 22px; flex: none; accent-color: var(--c-1); } .pk .w { min-width: 0; display: grid; } .pk .n { font-size: 13px; color: var(--muted); } .pk .n:empty { display: none; }
 .pkg { margin-top: 24px; }
 /* Totale del budget, sotto le barre: come la riga di totale delle tabelle. */
-.pbr.ptot { border-top: 1px solid var(--edge); margin-top: -1px; } .ptot .pt { margin-bottom: 0; } .ptot .pv .pgap { font-weight: 600; color: var(--ink); } .ptot .pv .pgap.down { color: var(--down); } .ptot .pv { margin-top: 2px; }
+.pbr.ptot { border-top: 1.5px solid var(--ink); margin-top: -1px; } .ptot .pt { margin-bottom: 4px; }
 /* Testata bloccata, come in The Ledger. Scorrendo sale di pochi punti e il nome si rimpicciolisce, senza cambiare altezza alla pagina.
    Il testo resta sotto la fascia che iOS sfoca (circa 80 punti dal bordo). */
 html { scroll-padding-top: var(--hb, 0px); }

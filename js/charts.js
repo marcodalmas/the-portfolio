@@ -158,28 +158,27 @@ export function barsH(rows, { diverging = false, color = 'var(--c-1)', label = '
   return `<div class="hbars" role="list" aria-label="${esc(label)}">${body}</div>`;
 }
 
-/** Una riga per titolo: fascia chiara = previsto, barra piena = reale; la parte oltre il previsto è rossa.
- *  refName: terzo valore di riferimento (r.ref), segnato solo dove è diverso da r.a.
+/** Una riga per titolo: fascia chiara = previsto, barra piena = reale. Oltre il previsto la stessa barra continua in rosso.
+ *  refName: terzo valore di riferimento (r.ref), segnato con un rombo solo dove è diverso da r.a.
+ *  Chi non ha una quota (r.a = 0) è una riga semplice in fondo, senza barra.
  *  rows: [{ label, a, b, aText, bText, note, href, ref, pctText, refText }] */
 export function pairedBars(rows, { aName, bName, refName = '', total = null }) {
-  const max = Math.max(1, ...rows.map((r) => Math.max(r.a || 0, r.b || 0, refName ? r.ref || 0 : 0)));
-  const anyOver = rows.some((r) => (r.b || 0) > (r.a || 0) * 1.005);
-  return `<div class="legend"><span><i class="box pa"></i>${esc(aName)}</span><span><i class="box pb2"></i>${esc(bName)}</span>${anyOver ? '<span><i class="box pov"></i>Oltre il previsto</span>' : ''}${refName ? `<span><i class="vmark ref"></i>${esc(refName)}</span>` : ''}</div>
-  <div class="pbars">${rows.map((r) => {
-    const A = (r.a || 0) / max * 100, B = (r.b || 0) / max * 100;
-    const over = B > A;
-    return `<${r.href ? 'a' : 'div'} class="pbr" ${r.href ? `href="${r.href}"` : ''} title="${esc(aName)} ${esc(r.aText)} · ${esc(bName)} ${esc(r.bText)}">
+  const max = Math.max(1, ...rows.map((r) => Math.max(r.a || 0, r.b || 0, refName && r.a ? r.ref || 0 : 0)));
+  const on = rows.filter((r) => r.a > 0), off = rows.filter((r) => !(r.a > 0));
+  const anyOver = on.some((r) => (r.b || 0) > r.a * 1.005);
+  const row = (r, inner) => `<${r.href ? 'a' : 'div'} class="pbr" ${r.href ? `href="${r.href}"` : ''} title="${esc(aName)} ${esc(r.aText)} · ${esc(bName)} ${esc(r.bText)}">${inner}</${r.href ? 'a' : 'div'}>`;
+  return `<div class="legend"><span><i class="pill me"></i>${esc(bName)}</span><span><i class="pill left"></i>Da investire</span>${anyOver ? '<span><i class="pill over"></i>Oltre</span>' : ''}${refName ? `<span><i class="gem"></i>${esc(refName)}</span>` : ''}</div>
+  <div class="pbars">${on.map((r) => {
+    const A = r.a / max * 100, B = (r.b || 0) / max * 100, over = B > A, cut = over ? (A / B * 100).toFixed(2) : 0;
+    return row(r, `
     <div class="pt"><strong>${esc(r.label)}</strong>${r.pctText ? `<span class="pw"><b>${esc(r.pctText)}</b> · ${esc(r.refText)}</span>` : ''}</div>
     <div class="ptrack">
       <i class="pa" style="width:${A}%"></i>
-      <i class="pb2" style="width:${Math.min(A, B)}%"></i>
-      ${over ? `<i class="pov" style="left:${A}%;width:${B - A}%"></i>` : ''}
-      <span class="pmark" style="left:${A}%"></span>
-      ${refName && r.ref != null && Math.abs(r.ref - (r.a || 0)) / max > 0.004 ? `<span class="pref" style="left:${r.ref / max * 100}%"></span>` : ''}
+      ${B > 0 ? `<i class="pb2" style="width:${B}%${over ? `;background:linear-gradient(90deg,var(--c-me) ${cut}%,var(--c-neg) ${cut}%)` : ''}"></i>` : ''}
+      ${refName && r.ref != null && Math.abs(r.ref - r.a) / max > 0.004 ? `<span class="gem" style="left:${r.ref / max * 100}%"></span>` : ''}
     </div>
-    <div class="pv">${esc(r.bText)} <span>su ${esc(r.aText)}</span>${r.note ? `<span class="pgap ${over ? 'down' : ''}">${esc(r.note)}</span>` : ''}</div>
-  </${r.href ? 'a' : 'div'}>`;
-  }).join('')}${total ? `<div class="pbr ptot"><div class="pt"><strong>Totale</strong></div><div class="pv">${esc(total.bText)} <span>su ${esc(total.aText)}</span><span class="pgap ${total.over ? 'down' : ''}">${esc(total.note)}</span></div></div>` : ''}</div>`;
+    <div class="pv">${esc(r.bText)} <span>su ${esc(r.aText)}</span>${r.note ? `<span class="pgap ${over ? 'down' : ''}">${esc(r.note)}</span>` : ''}</div>`);
+  }).join('')}${off.map((r) => row(r, `<div class="pv pout"><strong>${esc(r.label)}</strong> <span>fuori dal budget</span><span class="pgap ${r.b > 0 ? 'down' : ''}">${esc(r.b > 0 ? r.note : r.bText)}</span></div>`)).join('')}${total ? `<div class="pbr ptot"><div class="pt"><strong>Totale</strong></div><div class="pv">${esc(total.bText)} <span>su ${esc(total.aText)}</span><span class="pgap ${total.over ? 'down' : ''}">${esc(total.note)}</span></div></div>` : ''}</div>`;
 }
 
 /** Intervallo a 52 settimane con il prezzo attuale e il prezzo d'ingresso del fondo. */
